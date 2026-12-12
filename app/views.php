@@ -56,7 +56,7 @@ function loginPage(string $csrf, ?string $error): void
         <form class="stack" action="./" method="post">
             <?php actionFields($csrf, 'login'); ?>
             <label>Benutzername<input name="username" required autocomplete="username" maxlength="128"></label>
-            <label>Passwort<input type="password" name="password" required autocomplete="current-password" maxlength="72"></label>
+            <label>Passwort<input type="password" name="password" required autocomplete="current-password" maxlength="<?= PASSWORD_MAX_BYTES ?>"></label>
             <button type="submit" class="primary">Anmelden</button>
         </form>
     </main>
@@ -108,6 +108,9 @@ function chatPage(array $user, string $csrf, array $agents, array $list, ?array 
             <?php if ($settings): ?>
                 <div class="content settings">
                     <h1>Einstellungen</h1>
+                    <?php if (password_verify('changeme', $user['password_hash'])): ?>
+                        <p class="feedback password-warning" role="alert">⚠️ Unsicheres Passwort: Sie verwenden das Standardpasswort, bitte ändern Sie es jetzt! ⚠️</p>
+                    <?php endif; ?>
                     <?php feedback($error, $notice); ?>
                     <?php settingsContent($user, $csrf, $agents, $edit, $config); ?>
                 </div>
@@ -184,12 +187,13 @@ function settingsContent(array $user, string $csrf, array $agents, ?array $edit,
     <?php if ($edit !== null) agentEditor($csrf, $edit, $config); ?>
     <section class="panel" id="password">
         <h2>Passwort ändern</h2>
+        <p class="hint">Neues Passwort: <?= PASSWORD_MIN_BYTES ?>–<?= PASSWORD_MAX_BYTES ?> UTF-8-Bytes.</p>
         <form action="./" method="post" class="stack">
             <?php actionFields($csrf, 'change_password'); ?>
-            <label>Aktuelles Passwort<input required type="password" name="current_password" maxlength="72" autocomplete="current-password"></label>
+            <label>Aktuelles Passwort<input required type="password" name="current_password" maxlength="<?= PASSWORD_MAX_BYTES ?>" autocomplete="current-password"></label>
             <div class="field-grid">
-                <label>Neues Passwort<input required type="password" name="new_password" minlength="12" maxlength="72" autocomplete="new-password"></label>
-                <label>Neues Passwort wiederholen<input required type="password" name="confirm_password" minlength="12" maxlength="72" autocomplete="new-password"></label>
+                <label>Neues Passwort<input required type="password" name="new_password" maxlength="<?= PASSWORD_MAX_BYTES ?>" autocomplete="new-password"></label>
+                <label>Neues Passwort wiederholen<input required type="password" name="confirm_password" maxlength="<?= PASSWORD_MAX_BYTES ?>" autocomplete="new-password"></label>
             </div>
             <button class="primary">Passwort ändern</button>
         </form>

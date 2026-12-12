@@ -36,6 +36,7 @@ h2 { font-size: 1.15rem; }
 h3 { font-size: 1rem; }
 .hint { color: var(--muted); font-size: .9rem; }
 .feedback { border: 1px solid #7d7d7d; border-left: .25rem solid #3c3c3c; padding: .75rem; background: #ececec; margin: .85rem 0; overflow-wrap: anywhere; }
+.password-warning { background: #fff0dc; border-color: #b5560b; color: #552900; font-weight: 600; }
 
 .login { width: min(100% - 2rem, 26rem); margin: clamp(2rem, 12vh, 8rem) auto; padding: clamp(1.25rem, 5vw, 2rem); background: var(--paper); border: 1px solid #acacac; border-top: 3px solid #333; }
 .login h1 { margin: 1rem 0 1.35rem; }

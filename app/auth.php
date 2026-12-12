@@ -2,6 +2,18 @@
 declare(strict_types=1);
 if (!defined('CHAT1')) { http_response_code(404); exit; }
 
+const PASSWORD_MIN_BYTES = 16;
+const PASSWORD_MAX_BYTES = 128;
+
+function accountPasswordMatches(string $password, string $hash): bool
+{
+    // Existing bcrypt passwords were limited to 72 bytes. Do not silently ignore a suffix.
+    if (strlen($password) > 72 && password_get_info($hash)['algo'] === PASSWORD_BCRYPT) {
+        return false;
+    }
+    return password_verify($password, $hash);
+}
+
 function startSession(bool $secure): void
 {
     $sessions = CHAT1_DATA . '/sessions';
@@ -78,7 +90,7 @@ function limitLogin(string $username): void
 function login(): void
 {
     $name = trim(field('username', 128));
-    $password = field('password', 72);
+    $password = field('password', PASSWORD_MAX_BYTES);
     limitLogin($name);
     $path = CHAT1_DATA . '/users.json';
     // A valid bcrypt hash for unknown accounts avoids a fast username oracle.
@@ -90,7 +102,7 @@ function login(): void
             break;
         }
     }
-    if (!password_verify($password, $record['password_hash'] ?? $dummy) || $record === null) {
+    if (!accountPasswordMatches($password, $record['password_hash'] ?? $dummy) || $record === null) {
         throw new Problem('Benutzername oder Passwort ist falsch.', 401);
     }
     initializeUser($record['id']);
@@ -104,8 +116,9 @@ function login(): void
             $now = utcNow();
             $user['last_pw_check'] = $now;
             $user['last_logins'] = array_slice([...($user['last_logins'] ?? []), $now], -20);
-            if (password_needs_rehash($user['password_hash'], PASSWORD_DEFAULT)) {
-                $user['password_hash'] = password_hash($password, PASSWORD_DEFAULT);
+            $algorithm = password_get_info($user['password_hash'])['algo'];
+            if ($algorithm !== null && password_needs_rehash($user['password_hash'], $algorithm)) {
+                $user['password_hash'] = password_hash($password, $algorithm);
             }
             writeJson($path, $data);
             return $user;
@@ -144,15 +157,19 @@ function saveProfile(array $account): void
 
 function changePassword(array $account): void
 {
-    $current = field('current_password', 72);
-    $new = field('new_password', 72);
-    if (strlen($new) < 12 || $new !== field('confirm_password', 72)) {
-        throw new Problem('Das neue Passwort muss 12–72 Bytes lang sein und beide Eingaben müssen übereinstimmen.', 422);
+    $current = field('current_password', PASSWORD_MAX_BYTES);
+    $new = field('new_password');
+    $length = strlen($new);
+    if ($length < PASSWORD_MIN_BYTES || $length > PASSWORD_MAX_BYTES) {
+        throw new Problem('Das neue Passwort muss ' . PASSWORD_MIN_BYTES . '–' . PASSWORD_MAX_BYTES . ' UTF-8-Bytes lang sein.', 422);
     }
-    if (!password_verify($current, $account['password_hash'])) {
+    if ($new !== field('confirm_password', PASSWORD_MAX_BYTES)) {
+        throw new Problem('Die beiden Passworteingaben stimmen nicht überein.', 422);
+    }
+    if (!accountPasswordMatches($current, $account['password_hash'])) {
         throw new Problem('Das aktuelle Passwort ist falsch.', 422);
     }
-    $hash = password_hash($new, PASSWORD_DEFAULT);
+    $hash = password_hash($new, PASSWORD_ARGON2ID);
     $path = CHAT1_DATA . '/users.json';
     $updated = locked(CHAT1_DATA . '/users.lock', static function () use ($path, $account, $hash): array {
         $data = readJson($path);

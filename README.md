@@ -69,13 +69,13 @@ chat1/
 ## Datenmodell
 
 - **`system.json`** enthält Projektname, Zeitzone, Schemaversion und die Startwerte für die Benutzer-ID-Vergabe. Keine Zugangsdaten in die Beispielkonfiguration schreiben.
-- **`users.json`** enthält die Schemaversion und das Array `users`. Geplante Felder pro Konto: `id` (Hex-String, inklusive eventueller führender Nullen), `username` (Login und Nickname im Chat), `password_hash`, `last_logins` (Array erfolgreicher Anmeldungen) und `last_pw_check` (Zeitpunkt der letzten erfolgreichen Passwortprüfung, bis dahin `null`). Zeitpunkte werden als ISO 8601 in UTC gespeichert. Passwörter werden nie im Klartext gespeichert oder geloggt. Für die spätere Implementierung: `password_hash()` mit `PASSWORD_DEFAULT`, `password_verify()` zur Prüfung und `password_needs_rehash()` für Upgrades.
+- **`users.json`** enthält die Schemaversion und das Array `users`. Geplante Felder pro Konto: `id` (Hex-String, inklusive eventueller führender Nullen), `username` (Login und Nickname im Chat), `password_hash`, `last_logins` (Array erfolgreicher Anmeldungen) und `last_pw_check` (Zeitpunkt der letzten erfolgreichen Passwortprüfung, bis dahin `null`). Zeitpunkte werden als ISO 8601 in UTC gespeichert. Passwörter werden nie im Klartext gespeichert oder geloggt. Neue Passwörter werden mit `password_hash()` und Argon2id gespeichert; bereits gespeicherte bcrypt-Hashes bleiben für bestehende Konten verwendbar.
 - **`users/<user-id>/`** trennt Chats, Agentenerinnerungen, Notizen und Einstellungen pro Konto. Der Pfad wird nie aus dem Benutzernamen oder einer ungeprüften Anfrage gebildet. Version 1 prüft den Zugriff anhand des angemeldeten Kontos. Für spätere Gäste ist die Berechtigung aus einem gültigen Einladungs-Token vorgesehen. Eine ID allein ist kein Berechtigungsnachweis.
 - **ID-Vergabe (geplant):** Mit kryptografisch sicheren Zufallswerten bei vier kleingeschriebenen Hex-Zeichen beginnen. Nach 20 erfolglosen Versuchen die Länge um eins erhöhen und erneut bis zu 20-mal versuchen. Prüfung und Reservierung müssen unter derselben exklusiven Sperre erfolgen, damit parallele Anfragen weder die gleiche ID noch den gleichen Benutzerordner erhalten. Dabei sowohl `users.json` als auch bereits vorhandene Verzeichnisse berücksichtigen.
 
 ## Installation
 
-Voraussetzung ist Apache 2.4 mit PHP 8.3 und aktivierten HTTP-Streams (`allow_url_fopen`). Es werden weder Composer-Pakete noch eine Datenbank benötigt. Nach einem frischen Checkout die beiden aktiven Dateien aus den Vorlagen anlegen, ohne vorhandene Daten zu ersetzen:
+Voraussetzung ist Apache 2.4 mit PHP 8.3 (Argon2id-Unterstützung) und aktivierten HTTP-Streams (`allow_url_fopen`). Es werden weder Composer-Pakete noch eine Datenbank benötigt. Nach einem frischen Checkout die beiden aktiven Dateien aus den Vorlagen anlegen, ohne vorhandene Daten zu ersetzen:
 
 ```sh
 umask 027
@@ -104,13 +104,13 @@ Für eine öffentlich erreichbare Installation das bekannte Startpasswort mögli
 
 ### Weitere Konten manuell einrichten
 
-1. In `data/users.json` einen Eintrag im Array `users` ergänzen: `id` (eindeutig, zunächst vier kleine Hex-Zeichen als String), `username` (eindeutig, ohne Beachtung der Groß-/Kleinschreibung), `password_hash`, `last_logins: []` und `last_pw_check: null`. Nur den Hash eintragen, niemals das Passwort. Das Passwort muss 12–72 Bytes lang sein.
+1. In `data/users.json` einen Eintrag im Array `users` ergänzen: `id` (eindeutig, zunächst vier kleine Hex-Zeichen als String), `username` (eindeutig, ohne Beachtung der Groß-/Kleinschreibung), `password_hash`, `last_logins: []` und `last_pw_check: null`. Nur den Hash eintragen, niemals das Passwort. Das Passwort muss 16–128 UTF-8-Bytes lang sein.
 2. Für den Hash kann man das Passwort in Bash verdeckt einlesen und via stdin an PHP geben:
 
    ```bash
    read -rs -p 'Neues Passwort: ' chat1_password
    printf '\n'
-   printf '%s' "$chat1_password" | php -r '$p = stream_get_contents(STDIN); if (strlen($p) < 12 || strlen($p) > 72) { fwrite(STDERR, "12–72 Bytes erforderlich.\n"); exit(1); } echo password_hash($p, PASSWORD_DEFAULT), PHP_EOL;'
+   printf '%s' "$chat1_password" | php -r '$p = stream_get_contents(STDIN); if (strlen($p) < 16 || strlen($p) > 128 || !preg_match("//u", $p)) { fwrite(STDERR, "16–128 UTF-8-Bytes erforderlich.\n"); exit(1); } echo password_hash($p, PASSWORD_ARGON2ID), PHP_EOL;'
    unset chat1_password
    ```
 
