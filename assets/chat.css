@@ -74,9 +74,16 @@ h3 { font-size: 1rem; }
 .field-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .8rem; }
 .option { align-content: start; gap: .45rem; }
 .actions { display: flex; align-items: center; flex-wrap: wrap; gap: .8rem; }
-.agent-list { padding: 0; margin: 0 0 1rem; list-style: none; border-top: 1px solid var(--line); }
-.agent-list li { padding: .5rem 0; border-bottom: 1px solid var(--line); display: flex; justify-content: space-between; gap: .8rem; align-items: start; overflow-wrap: anywhere; }
-.remove-agent { margin-top: .75rem; }
+.panel-header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .75rem; margin-bottom: .85rem; }
+.panel-header h2 { margin: 0; }
+.agent-table-wrap { overflow-x: auto; }
+.agent-table { border-collapse: collapse; width: 100%; text-align: left; }
+.agent-table th, .agent-table td { padding: .55rem .65rem; border-bottom: 1px solid var(--line); vertical-align: middle; overflow-wrap: anywhere; }
+.agent-table thead th { background: #e2e2e2; font-size: .9rem; white-space: nowrap; }
+.agent-table td:nth-child(3) { white-space: nowrap; }
+.agent-actions { display: flex; flex-wrap: wrap; align-items: center; gap: .2rem .8rem; }
+.agent-editor { background: #fff; }
+.agent-problems { margin: 0; padding-left: 1.25rem; }
 
 @media (max-width: 650px) {
     .layout { grid-template-columns: 1fr; }
@@ -87,4 +94,6 @@ h3 { font-size: 1rem; }
     .account { flex-direction: row; align-items: baseline; flex-wrap: wrap; gap: .7rem; }
     .content { width: calc(100% - 2rem); }
     .field-grid { grid-template-columns: 1fr; }
+    .agent-table { font-size: .875rem; }
+    .agent-table th, .agent-table td { padding: .4rem; }
 }

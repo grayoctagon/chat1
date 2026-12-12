@@ -97,7 +97,8 @@ function login(): void
     $user = locked(CHAT1_DATA . '/users.lock', static function () use ($path, $record, $password): array {
         $data = readJson($path);
         foreach ($data['users'] as &$user) {
-            if ($user['id'] !== $record['id'] || !hash_equals($record['password_hash'], $user['password_hash'])) {
+            if ($user['id'] !== $record['id'] || strcasecmp($record['username'], $user['username']) !== 0
+                || !hash_equals($record['password_hash'], $user['password_hash'])) {
                 continue;
             }
             $now = utcNow();
@@ -112,6 +113,33 @@ function login(): void
         throw new Problem('Benutzername oder Passwort ist falsch.', 401);
     });
     signIn($user);
+}
+
+function saveProfile(array $account): void
+{
+    $username = trim(field('new_username', 128));
+    if ($username === '' || preg_match('/[\x00-\x1f\x7f]/', $username)) {
+        throw new Problem('Bitte gib einen gültigen Benutzernamen ein.', 422);
+    }
+    $path = CHAT1_DATA . '/users.json';
+    locked(CHAT1_DATA . '/users.lock', static function () use ($path, $account, $username): void {
+        $data = readJson($path);
+        foreach ($data['users'] as $user) {
+            if ($user['id'] !== $account['id'] && strcasecmp($user['username'], $username) === 0) {
+                throw new Problem('Dieser Benutzername ist bereits vergeben.', 422);
+            }
+        }
+        foreach ($data['users'] as &$user) {
+            if ($user['id'] !== $account['id'] || !hash_equals($account['password_hash'], $user['password_hash'])) {
+                continue;
+            }
+            $user['username'] = $username;
+            unset($user['nickname']); // Remove the obsolete separate name when this profile is saved.
+            writeJson($path, $data);
+            return;
+        }
+        throw new Problem('Die Sitzung ist nicht mehr aktuell. Bitte erneut anmelden.', 409);
+    });
 }
 
 function changePassword(array $account): void

@@ -2,7 +2,7 @@
 
 Chat1 ist ein **Proof of Concept (PoC)** für eine PHP-Chat-Anwendung mit mehreren Benutzern. Die Anwendung soll vollständig dateibasiert arbeiten; eine relationale Datenbank ist nicht vorgesehen.
 
-**Stand: Version 1** enthält Anmeldung, Passwortwechsel, persönliche Agenten und dateibasierte 1:1-Chats. Gruppen, Gäste und Freigaben sind geplant, aber noch nicht verfügbar.
+**Stand: Version 1** enthält Anmeldung, Profil- und Passwortänderung, persönliche Agenten und dateibasierte 1:1-Chats. Gruppen, Gäste und Freigaben sind geplant, aber noch nicht verfügbar.
 
 ## Geplante Chat-Funktionen
 
@@ -17,11 +17,13 @@ Der Einstieg orientiert sich am vertrauten ChatGPT-Ablauf: Eine Person öffnet e
 
 Version 1 umfasst Login, Chatliste und das Anlegen eines Chats mit Nachrichtenaustausch. **Ein neuer Chat ist ein 1:1-Chat mit genau einem Agenten.** Der Agent antwortet automatisch auf jede Nachricht des Benutzers. Fehlt wegen eines Modellfehlers eine Antwort, lässt sich die Anfrage ohne doppelte Nachricht wiederholen. Gruppen, Gäste und Freigaben folgen später auf demselben Teilnehmermodell.
 
-Es gibt keine öffentliche Registrierung. Neue Konten werden zunächst manuell in `data/users.json` mit einem per `password_hash()` erzeugten Hash angelegt. In den Kontoeinstellungen kann jedes Konto sein eigenes Passwort ändern.
+Es gibt keine öffentliche Registrierung. Neue Konten werden zunächst manuell in `data/users.json` mit einem per `password_hash()` erzeugten Hash angelegt. In den Kontoeinstellungen kann jedes Konto seinen Benutzernamen und sein Passwort ändern. Der Benutzername gilt sowohl für die Anmeldung als auch als Nickname im Chat. Die Benutzer-ID und bestehende Chats bleiben beim Umbenennen erhalten.
 
 ### Agenten pro Konto
 
 Benutzer verwalten ihre eigenen Agenten in den Kontoeinstellungen. Pro Agent hinterlegen sie **Nickname, Endpunkt-URL, Protokoll, API-Token und Modell**. In der Protokollauswahl gibt es zunächst nur **OpenAI-kompatible API**. Optionale Parameter lassen sich per Checkbox aktivieren und bei Bedarf konfigurieren (z. B. das Thinking-Level, sofern der Anbieter es unterstützt). API-Tokens bleiben serverseitig. Werkzeugaufrufe sollen später pro Agent verwaltbar sein; der erste Stand enthält keine speziellen Werkzeuge.
+
+In der Agententabelle kann man Agenten bearbeiten oder löschen. **Agent hinzufügen** legt sofort einen Entwurf (`is_draft`) an und öffnet die getrennte Eingabemaske. Unvollständige Angaben sind speicherbar. Ein Agent wird für neue Chats erst angeboten, wenn seine Angaben gültig sind und **Ist Entwurf** ausgeschaltet ist. Beim Löschen bleiben bestehende Chatverläufe erhalten.
 
 ### Owner, Freigaben und Gäste
 
@@ -67,7 +69,7 @@ chat1/
 ## Datenmodell
 
 - **`system.json`** enthält Projektname, Zeitzone, Schemaversion und die Startwerte für die Benutzer-ID-Vergabe. Keine Zugangsdaten in die Beispielkonfiguration schreiben.
-- **`users.json`** enthält die Schemaversion und das Array `users`. Geplante Felder pro Konto: `id` (Hex-String, inklusive eventueller führender Nullen), `username`, `password_hash`, `last_logins` (Array erfolgreicher Anmeldungen) und `last_pw_check` (Zeitpunkt der letzten erfolgreichen Passwortprüfung, bis dahin `null`). Zeitpunkte werden als ISO 8601 in UTC gespeichert. Passwörter werden nie im Klartext gespeichert oder geloggt. Für die spätere Implementierung: `password_hash()` mit `PASSWORD_DEFAULT`, `password_verify()` zur Prüfung und `password_needs_rehash()` für Upgrades.
+- **`users.json`** enthält die Schemaversion und das Array `users`. Geplante Felder pro Konto: `id` (Hex-String, inklusive eventueller führender Nullen), `username` (Login und Nickname im Chat), `password_hash`, `last_logins` (Array erfolgreicher Anmeldungen) und `last_pw_check` (Zeitpunkt der letzten erfolgreichen Passwortprüfung, bis dahin `null`). Zeitpunkte werden als ISO 8601 in UTC gespeichert. Passwörter werden nie im Klartext gespeichert oder geloggt. Für die spätere Implementierung: `password_hash()` mit `PASSWORD_DEFAULT`, `password_verify()` zur Prüfung und `password_needs_rehash()` für Upgrades.
 - **`users/<user-id>/`** trennt Chats, Agentenerinnerungen, Notizen und Einstellungen pro Konto. Der Pfad wird nie aus dem Benutzernamen oder einer ungeprüften Anfrage gebildet. Version 1 prüft den Zugriff anhand des angemeldeten Kontos. Für spätere Gäste ist die Berechtigung aus einem gültigen Einladungs-Token vorgesehen. Eine ID allein ist kein Berechtigungsnachweis.
 - **ID-Vergabe (geplant):** Mit kryptografisch sicheren Zufallswerten bei vier kleingeschriebenen Hex-Zeichen beginnen. Nach 20 erfolglosen Versuchen die Länge um eins erhöhen und erneut bis zu 20-mal versuchen. Prüfung und Reservierung müssen unter derselben exklusiven Sperre erfolgen, damit parallele Anfragen weder die gleiche ID noch den gleichen Benutzerordner erhalten. Dabei sowohl `users.json` als auch bereits vorhandene Verzeichnisse berücksichtigen.
 

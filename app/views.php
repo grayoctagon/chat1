@@ -65,21 +65,22 @@ function loginPage(string $csrf, ?string $error): void
 }
 
 function chatPage(array $user, string $csrf, array $agents, array $list, ?array $chat, bool $settings,
-    ?array $edit, array $endpoints, ?string $error, ?string $notice): void
+    ?array $edit, array $config, ?string $error, ?string $notice): void
 {
+    $availableAgents = array_filter($agents, static fn(array $agent): bool => agentAvailableForNewChat($agent, $config));
     pageHeader($settings ? 'Einstellungen' : ($chat['title'] ?? 'Chats'));
     ?>
     <div class="layout">
         <aside class="sidebar" aria-label="Chat-Navigation">
             <div class="sidebar-top">
                 <a class="brand" href="./">Chat1</a>
-                <?php if ($agents === []): ?>
+                <?php if ($availableAgents === []): ?>
                     <a class="button primary" href="./?view=settings#agents">Agent einrichten</a>
                 <?php else: ?>
                     <form action="./" method="post" class="new-chat stack">
                         <?php actionFields($csrf, 'create_chat'); ?>
                         <label>Agent für neuen Chat<select name="agent_id">
-                            <?php foreach ($agents as $agent): ?>
+                            <?php foreach ($availableAgents as $agent): ?>
                                 <option value="<?= e($agent['id']) ?>"><?= e($agent['nickname']) ?></option>
                             <?php endforeach; ?>
                         </select></label>
@@ -108,15 +109,15 @@ function chatPage(array $user, string $csrf, array $agents, array $list, ?array 
                 <div class="content settings">
                     <h1>Einstellungen</h1>
                     <?php feedback($error, $notice); ?>
-                    <?php settingsContent($csrf, $agents, $edit, $endpoints); ?>
+                    <?php settingsContent($user, $csrf, $agents, $edit, $config); ?>
                 </div>
             <?php elseif ($chat !== null): ?>
-                <?php conversation($user, $csrf, $chat, $agents, $error); ?>
+                <?php conversation($user, $csrf, $chat, $agents, $config, $error); ?>
             <?php else: ?>
                 <div class="content empty">
                     <?php feedback($error); ?>
                     <h1>Deine Chats</h1>
-                    <p><?= $agents === [] ? 'Richte einen Agenten ein, um deinen ersten Chat zu starten.' : 'Wähle links einen Chat oder starte einen neuen.' ?></p>
+                    <p><?= $availableAgents === [] ? 'Richte einen Agenten ein, um deinen ersten Chat zu starten.' : 'Wähle links einen Chat oder starte einen neuen.' ?></p>
                 </div>
             <?php endif; ?>
         </main>
@@ -125,7 +126,7 @@ function chatPage(array $user, string $csrf, array $agents, array $list, ?array 
     pageFooter();
 }
 
-function conversation(array $user, string $csrf, array $chat, array $agents, ?string $error): void
+function conversation(array $user, string $csrf, array $chat, array $agents, array $config, ?string $error): void
 {
     $participant = $chat['participants'][1];
     $agent = findAgent($agents, $participant['id']);
@@ -144,6 +145,8 @@ function conversation(array $user, string $csrf, array $chat, array $agents, ?st
             <?php feedback($error); ?>
             <?php if ($agent === null): ?>
                 <p class="hint">Der Agent wurde entfernt. Der Chatverlauf bleibt verfügbar.</p>
+            <?php elseif (agentProblems($agent, $config) !== []): ?>
+                <p class="hint">Dieser Agent ist noch nicht einsatzbereit. <a href="./?view=settings&amp;agent=<?= e($agent['id']) ?>#agent-form">Agent bearbeiten</a></p>
             <?php elseif (($pending['role'] ?? '') === 'user'): ?>
                 <form action="./" method="post" class="stack" data-send>
                     <?php actionFields($csrf, 'retry'); ?>
@@ -165,59 +168,20 @@ function conversation(array $user, string $csrf, array $chat, array $agents, ?st
     <?php
 }
 
-function settingsContent(string $csrf, array $agents, ?array $edit, array $endpoints): void
+function settingsContent(array $user, string $csrf, array $agents, ?array $edit, array $config): void
 {
     ?>
-    <section id="agents" class="panel">
-        <h2>Agenten</h2>
-        <?php if ($agents !== []): ?>
-            <ul class="agent-list">
-                <?php foreach ($agents as $agent): ?>
-                    <li><span><strong><?= e($agent['nickname']) ?></strong> <span class="hint"><?= e($agent['model']) ?></span></span>
-                        <a href="./?view=settings&amp;agent=<?= e($agent['id']) ?>#agent-form">Bearbeiten</a></li>
-                <?php endforeach; ?>
-            </ul>
-        <?php endif; ?>
-        <form action="./" method="post" class="stack" id="agent-form">
-            <h3><?= $edit === null ? 'Agent hinzufügen' : 'Agent bearbeiten' ?></h3>
-            <?php actionFields($csrf, 'save_agent'); ?>
-            <input type="hidden" name="agent_id" value="<?= e($edit['id'] ?? '') ?>">
-            <div class="field-grid">
-                <label>Nickname<input name="nickname" required maxlength="60" value="<?= e($edit['nickname'] ?? '') ?>"></label>
-                <label>Modell<input name="model" required maxlength="160" value="<?= e($edit['model'] ?? '') ?>"></label>
-                <label>Protokoll<select name="protocol"><option value="openai">OpenAI-kompatible API</option></select></label>
-                <label>Endpunkt-URL<input name="endpoint" type="url" list="endpoints" required maxlength="1024" value="<?= e($edit['endpoint'] ?? '') ?>" placeholder="http://localhost:8080/v1/chat/completions"></label>
-                <datalist id="endpoints"><?php foreach ($endpoints as $endpoint): ?><option value="<?= e($endpoint) ?>"><?php endforeach; ?></datalist>
-            </div>
-            <label>API-Token<input name="api_token" type="password" maxlength="2048" autocomplete="new-password" placeholder="<?= ($edit['api_token'] ?? '') !== '' ? 'Gespeichert – leer lassen zum Behalten' : 'Optional' ?>"></label>
-            <?php if (($edit['api_token'] ?? '') !== ''): ?>
-                <label class="check"><input type="checkbox" name="clear_token" value="1">Gespeicherten Token entfernen</label>
-            <?php endif; ?>
-            <div class="field-grid">
-                <div class="stack option">
-                    <label class="check"><input name="thinking_enabled" type="checkbox" value="1"<?= isset($edit['reasoning_effort']) ? ' checked' : '' ?>>Thinking-Level übermitteln</label>
-                    <select aria-label="Thinking-Level" name="reasoning_effort">
-                        <?php foreach (['low' => 'Niedrig', 'medium' => 'Mittel', 'high' => 'Hoch'] as $key => $label): ?>
-                            <option value="<?= $key ?>"<?= ($edit['reasoning_effort'] ?? 'medium') === $key ? ' selected' : '' ?>><?= $label ?></option>
-                        <?php endforeach; ?>
-                    </select>
-                </div>
-                <div class="stack option">
-                    <label class="check"><input name="max_tokens_enabled" type="checkbox" value="1"<?= isset($edit['max_tokens']) ? ' checked' : '' ?>>Antwortlimit überschreiben</label>
-                    <input aria-label="Maximale Antwort-Tokens" name="max_tokens" type="number" min="1" max="8192" value="<?= (int) ($edit['max_tokens'] ?? 2048) ?>">
-                </div>
-            </div>
-            <div class="actions"><button class="primary">Agent speichern</button>
-                <?php if ($edit !== null): ?><a href="./?view=settings#agents">Abbrechen</a><?php endif; ?></div>
+    <section id="profile" class="panel">
+        <h2>Profil</h2>
+        <form action="./" method="post" class="stack">
+            <?php actionFields($csrf, 'save_profile'); ?>
+            <label>Benutzername<input name="new_username" required maxlength="128" autocomplete="username" value="<?= e($user['username']) ?>"></label>
+            <p class="hint">Diesen Namen verwendest du zur Anmeldung. Er erscheint auch im Chat.</p>
+            <button class="primary">Profil speichern</button>
         </form>
-        <?php if ($edit !== null): ?>
-            <form action="./" method="post" class="remove-agent" data-confirm="Agent entfernen? Bestehende Chatverläufe bleiben erhalten.">
-                <?php actionFields($csrf, 'delete_agent'); ?>
-                <input type="hidden" name="agent_id" value="<?= e($edit['id']) ?>">
-                <button>Agent entfernen</button>
-            </form>
-        <?php endif; ?>
     </section>
+    <?php agentList($csrf, $agents, $config); ?>
+    <?php if ($edit !== null) agentEditor($csrf, $edit, $config); ?>
     <section class="panel" id="password">
         <h2>Passwort ändern</h2>
         <form action="./" method="post" class="stack">
@@ -228,6 +192,94 @@ function settingsContent(string $csrf, array $agents, ?array $edit, array $endpo
                 <label>Neues Passwort wiederholen<input required type="password" name="confirm_password" minlength="12" maxlength="72" autocomplete="new-password"></label>
             </div>
             <button class="primary">Passwort ändern</button>
+        </form>
+    </section>
+    <?php
+}
+
+function agentList(string $csrf, array $agents, array $config): void
+{
+    ?>
+    <section id="agents" class="panel">
+        <header class="panel-header">
+            <h2>Agenten</h2>
+            <form action="./" method="post">
+                <?php actionFields($csrf, 'create_agent'); ?>
+                <button class="primary">Agent hinzufügen</button>
+            </form>
+        </header>
+        <?php if ($agents === []): ?>
+            <p class="hint">Noch keine Agenten vorhanden.</p>
+        <?php else: ?>
+            <div class="agent-table-wrap">
+                <table class="agent-table" aria-label="Deine Agenten">
+                    <thead><tr><th scope="col">Nickname</th><th scope="col">Modell</th><th scope="col">Status</th><th scope="col">Aktionen</th></tr></thead>
+                    <tbody>
+                        <?php foreach ($agents as $agent): ?>
+                            <tr>
+                                <th scope="row"><?= e($agent['nickname'] !== '' ? $agent['nickname'] : 'Agent ohne Namen') ?></th>
+                                <td><?= e($agent['model'] !== '' ? $agent['model'] : '–') ?></td>
+                                <td><?= agentAvailableForNewChat($agent, $config) ? 'Einsatzbereit' : 'Entwurf' ?></td>
+                                <td>
+                                    <div class="agent-actions">
+                                        <a href="./?view=settings&amp;agent=<?= e($agent['id']) ?>#agent-form">Bearbeiten</a>
+                                        <form action="./" method="post" data-confirm="Agent löschen? Bestehende Chatverläufe bleiben erhalten.">
+                                            <?php actionFields($csrf, 'delete_agent'); ?>
+                                            <input type="hidden" name="agent_id" value="<?= e($agent['id']) ?>">
+                                            <button class="quiet">Löschen</button>
+                                        </form>
+                                    </div>
+                                </td>
+                            </tr>
+                        <?php endforeach; ?>
+                    </tbody>
+                </table>
+            </div>
+        <?php endif; ?>
+    </section>
+    <?php
+}
+
+function agentEditor(string $csrf, array $agent, array $config): void
+{
+    $problems = agentProblems($agent, $config);
+    ?>
+    <section class="panel agent-editor" id="agent-form">
+        <h2>Agent bearbeiten</h2>
+        <form action="./" method="post" class="stack" novalidate>
+            <?php actionFields($csrf, 'save_agent'); ?>
+            <input type="hidden" name="agent_id" value="<?= e($agent['id']) ?>">
+            <label class="check"><input type="checkbox" name="is_draft" value="1"<?= !agentAvailableForNewChat($agent, $config) ? ' checked' : '' ?>>Ist Entwurf</label>
+            <p class="hint">Entwürfe lassen sich jederzeit speichern. Für neue Chats muss der Agent vollständig sein und „Ist Entwurf“ ausgeschaltet sein.</p>
+            <?php if ($problems !== []): ?>
+                <ul class="agent-problems hint"><?php foreach ($problems as $problem): ?><li><?= e($problem) ?></li><?php endforeach; ?></ul>
+            <?php endif; ?>
+            <div class="field-grid">
+                <label>Nickname<input name="nickname" maxlength="60" value="<?= e($agent['nickname']) ?>"></label>
+                <label>Modell<input name="model" maxlength="160" value="<?= e($agent['model']) ?>"></label>
+                <label>Protokoll<select name="protocol"><option value="openai">OpenAI-kompatible API</option></select></label>
+                <label>Endpunkt-URL<input name="endpoint" inputmode="url" list="endpoints" maxlength="1024" value="<?= e($agent['endpoint']) ?>"></label>
+                <datalist id="endpoints"><?php foreach ($config['allowed_agent_endpoints'] ?? [] as $endpoint): ?><option value="<?= e($endpoint) ?>"><?php endforeach; ?></datalist>
+            </div>
+            <label>API-Token<input name="api_token" type="password" maxlength="2048" autocomplete="new-password" placeholder="<?= $agent['api_token'] !== '' ? 'Gespeichert – leer lassen zum Behalten' : 'Optional' ?>"></label>
+            <?php if ($agent['api_token'] !== ''): ?>
+                <label class="check"><input type="checkbox" name="clear_token" value="1">Gespeicherten Token entfernen</label>
+            <?php endif; ?>
+            <div class="field-grid">
+                <div class="stack option">
+                    <label class="check"><input name="thinking_enabled" type="checkbox" value="1"<?= isset($agent['reasoning_effort']) ? ' checked' : '' ?>>Thinking-Level übermitteln</label>
+                    <select aria-label="Thinking-Level" name="reasoning_effort">
+                        <?php foreach (['low' => 'Niedrig', 'medium' => 'Mittel', 'high' => 'Hoch'] as $key => $label): ?>
+                            <option value="<?= $key ?>"<?= ($agent['reasoning_effort'] ?? 'medium') === $key ? ' selected' : '' ?>><?= $label ?></option>
+                        <?php endforeach; ?>
+                    </select>
+                </div>
+                <div class="stack option">
+                    <label class="check"><input name="max_tokens_enabled" type="checkbox" value="1"<?= isset($agent['max_tokens']) ? ' checked' : '' ?>>Antwortlimit überschreiben</label>
+                    <input aria-label="Maximale Antwort-Tokens" name="max_tokens" inputmode="numeric" maxlength="8" value="<?= e((string) ($agent['max_tokens'] ?? 2048)) ?>">
+                </div>
+            </div>
+            <div class="actions"><button class="primary">Agent speichern</button><a href="./?view=settings#agents">Schließen</a></div>
         </form>
     </section>
     <?php

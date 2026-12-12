@@ -26,12 +26,12 @@ function listChats(string $owner): array
     return $chats;
 }
 
-function createChat(array $account): string
+function createChat(array $account, array $config): string
 {
     $owner = $account['id'];
     $agent = findAgent(agents($owner), field('agent_id', 32));
-    if ($agent === null) {
-        throw new Problem('Bitte einen eigenen Agenten auswählen.', 422);
+    if ($agent === null || !agentAvailableForNewChat($agent, $config)) {
+        throw new Problem('Bitte einen eigenen, einsatzbereiten Agenten auswählen.', 422);
     }
     $dir = userDir($owner) . '/chats';
     return locked($dir . '/create.lock', static function () use ($owner, $agent, $dir): string {
@@ -75,7 +75,7 @@ function sendTurn(array $account, string $chatId, bool $retry, array $config): v
         }
         $agentId = $chat['participants'][1]['id'];
         $agent = findAgent(agents($owner), $agentId);
-        if ($agent === null || !allowedEndpoint($agent['endpoint'], $config)) {
+        if ($agent === null || agentProblems($agent, $config) !== []) {
             throw new Problem('Der Agent oder sein Endpunkt ist nicht mehr verfügbar.', 422);
         }
         if (!$retry && count($chat['messages']) >= 400) {

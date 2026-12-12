@@ -57,22 +57,29 @@ try {
                 case 'logout':
                     logout();
                     redirect();
+                case 'save_profile':
+                    $settings = true;
+                    saveProfile($user);
+                    redirect('?view=settings&saved=profile#profile');
                 case 'change_password':
                     $settings = true;
                     changePassword($user);
                     redirect('?view=settings&saved=password');
+                case 'create_agent':
+                    $settings = true;
+                    $agentId = createAgent($user['id']);
+                    redirect('?view=settings&agent=' . $agentId . '#agent-form');
                 case 'save_agent':
                     $settings = true;
-                    saveAgent($user['id'], $config);
-                    redirect('?view=settings&saved=agent');
+                    $agentId = field('agent_id', 32);
+                    saveAgent($user['id'], $agentId, $config);
+                    redirect('?view=settings&agent=' . $agentId . '&saved=agent#agent-form');
                 case 'delete_agent':
                     $settings = true;
-                    $agentId = field('agent_id', 32);
-                    updateAgents($user['id'], static fn(array $agents): array => array_values(array_filter(
-                        $agents, static fn(array $agent): bool => $agent['id'] !== $agentId)));
-                    redirect('?view=settings&saved=removed');
+                    deleteAgent($user['id'], field('agent_id', 32));
+                    redirect('?view=settings&saved=removed#agents');
                 case 'create_chat':
-                    redirect('?chat=' . createChat($user));
+                    redirect('?chat=' . createChat($user, $config));
                 case 'send':
                 case 'retry':
                     $chatId = field('chat_id', 32);
@@ -88,7 +95,8 @@ try {
         }
         if ($settings && $user !== null) {
             $notice = match ($_GET['saved'] ?? '') {
-                'password' => 'Passwort geändert.', 'agent' => 'Agent gespeichert.', 'removed' => 'Agent entfernt.', default => null,
+                'profile' => 'Profil gespeichert.', 'password' => 'Passwort geändert.',
+                'agent' => 'Agent gespeichert.', 'removed' => 'Agent entfernt.', default => null,
             };
         }
     } catch (Problem $failure) {
@@ -114,7 +122,7 @@ try {
     $ownedAgents = agents($user['id']);
     $edit = is_string($_GET['agent'] ?? null) ? findAgent($ownedAgents, $_GET['agent']) : null;
     chatPage($user, $csrf, $ownedAgents, listChats($user['id']), $chat, $settings, $edit,
-        $config['allowed_agent_endpoints'] ?? [], $error, $notice);
+        $config, $error, $notice);
 } catch (Throwable $failure) {
     error_log('Chat1 request failed: ' . get_class($failure) . ' at ' . basename($failure->getFile()) . ':' . $failure->getLine());
     http_response_code(500);

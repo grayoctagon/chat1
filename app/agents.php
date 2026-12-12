@@ -30,52 +30,91 @@ function allowedEndpoint(string $url, array $config): bool
         && in_array($url, $config['allowed_agent_endpoints'] ?? [], true);
 }
 
-function saveAgent(string $user, array $config): void
+function tokenLimit(string|int $value): int|false
 {
-    $id = field('agent_id', 32);
-    $nickname = trim(field('nickname', 60));
-    $endpoint = trim(field('endpoint', 1024));
-    $model = trim(field('model', 160));
-    $token = trim(field('api_token', 2048));
-    $clearToken = field('clear_token') === '1';
-    $effort = field('thinking_enabled') === '1' ? field('reasoning_effort', 12) : null;
-    $limit = field('max_tokens_enabled') === '1'
-        ? filter_var(field('max_tokens', 8), FILTER_VALIDATE_INT, ['options' => ['min_range' => 1, 'max_range' => 8192]])
-        : null;
-    if ($nickname === '' || $model === '' || field('protocol') !== 'openai'
-        || preg_match('/[\x00-\x1f\x7f]/', $nickname . $model)
-        || preg_match('/[\x00-\x20\x7f]/', $token)) {
-        throw new Problem('Nickname, Protokoll, Modell oder API-Token sind ungültig.', 422);
+    return filter_var($value, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1, 'max_range' => 8192]]);
+}
+
+function agentProblems(array $agent, array $config): array
+{
+    $problems = [];
+    if ($agent['nickname'] === '' || $agent['model'] === '' || preg_match('/[\x00-\x1f\x7f]/', $agent['nickname'] . $agent['model'])) {
+        $problems[] = 'Nickname und Modell müssen gültig und ausgefüllt sein.';
     }
-    if (!allowedEndpoint($endpoint, $config)) {
-        throw new Problem('Die Endpunkt-URL ist nicht freigegeben. Bitte eine freigegebene URL wählen.', 422);
+    if ($agent['protocol'] !== 'openai') {
+        $problems[] = 'Bitte das unterstützte Protokoll wählen.';
     }
-    if (($effort !== null && !in_array($effort, ['low', 'medium', 'high'], true)) || $limit === false) {
-        throw new Problem('Thinking-Level oder Tokenlimit sind ungültig.', 422);
+    if (!allowedEndpoint($agent['endpoint'], $config)) {
+        $problems[] = 'Eine freigegebene Endpunkt-URL ist erforderlich.';
     }
-    updateAgents($user, static function (array $agents) use ($id, $nickname, $endpoint, $model, $token, $clearToken, $effort, $limit): array {
-        $previous = $id !== '' ? findAgent($agents, $id) : null;
-        if ($id !== '' && $previous === null) {
-            throw new Problem('Agent nicht gefunden.', 404);
-        }
-        if ($previous === null && count($agents) >= 30) {
+    if (preg_match('/[\x00-\x20\x7f]/', $agent['api_token'])) {
+        $problems[] = 'Der API-Token darf keine Leer- oder Steuerzeichen enthalten.';
+    }
+    $effort = $agent['reasoning_effort'];
+    $limit = $agent['max_tokens'];
+    if (($effort !== null && !in_array($effort, ['low', 'medium', 'high'], true))
+        || ($limit !== null && tokenLimit($limit) === false)) {
+        $problems[] = 'Thinking-Level oder Tokenlimit sind ungültig.';
+    }
+    return $problems;
+}
+
+function agentAvailableForNewChat(array $agent, array $config): bool
+{
+    // Existing agents without the new flag remain available if their settings are usable.
+    return !($agent['is_draft'] ?? false) && agentProblems($agent, $config) === [];
+}
+
+function createAgent(string $user): string
+{
+    $id = bin2hex(random_bytes(16));
+    updateAgents($user, static function (array $agents) use ($id): array {
+        if (count($agents) >= 30) {
             throw new Problem('Es sind höchstens 30 Agenten pro Konto möglich.', 422);
         }
-        $settings = ['id' => $previous['id'] ?? bin2hex(random_bytes(16)), 'protocol' => 'openai',
-            'nickname' => $nickname, 'endpoint' => $endpoint, 'model' => $model,
-            'api_token' => $token !== '' ? $token : (($previous['endpoint'] ?? null) === $endpoint && !$clearToken ? $previous['api_token'] : ''),
-            'reasoning_effort' => $effort, 'max_tokens' => $limit];
-        if ($previous === null) {
-            $agents[] = $settings;
-        } else {
-            foreach ($agents as &$agent) {
-                if ($agent['id'] === $id) {
-                    $agent = $settings;
-                    break;
-                }
-            }
-        }
+        $agents[] = ['id' => $id, 'is_draft' => true, 'protocol' => 'openai',
+            'nickname' => '', 'endpoint' => '', 'model' => '', 'api_token' => '',
+            'reasoning_effort' => null, 'max_tokens' => null];
         return $agents;
+    });
+    return $id;
+}
+
+function saveAgent(string $user, string $id, array $config): void
+{
+    $token = trim(field('api_token', 2048));
+    $clearToken = field('clear_token') === '1';
+    $keepDraft = field('is_draft', 1) === '1';
+    $limit = field('max_tokens_enabled') === '1' ? trim(field('max_tokens', 8)) : null;
+    $settings = ['id' => $id, 'protocol' => field('protocol', 24),
+        'nickname' => trim(field('nickname', 60)), 'endpoint' => trim(field('endpoint', 1024)),
+        'model' => trim(field('model', 160)),
+        'reasoning_effort' => field('thinking_enabled') === '1' ? field('reasoning_effort', 12) : null,
+        'max_tokens' => $limit === null ? null : (tokenLimit($limit) ?: $limit)];
+    updateAgents($user, static function (array $agents) use ($settings, $token, $clearToken, $keepDraft, $config): array {
+        foreach ($agents as &$agent) {
+            if ($agent['id'] !== $settings['id']) {
+                continue;
+            }
+            // Never reuse a stored credential at a changed endpoint.
+            $settings['api_token'] = $token !== '' ? $token
+                : ($agent['endpoint'] === $settings['endpoint'] && !$clearToken ? $agent['api_token'] : '');
+            $settings['is_draft'] = $keepDraft || agentProblems($settings, $config) !== [];
+            $agent = $settings;
+            return $agents;
+        }
+        throw new Problem('Agent nicht gefunden.', 404);
+    });
+}
+
+function deleteAgent(string $user, string $id): void
+{
+    updateAgents($user, static function (array $agents) use ($id): array {
+        $remaining = array_filter($agents, static fn(array $agent): bool => $agent['id'] !== $id);
+        if (count($remaining) === count($agents)) {
+            throw new Problem('Agent nicht gefunden.', 404);
+        }
+        return array_values($remaining);
     });
 }
 
@@ -92,8 +131,8 @@ function updateAgents(string $user, callable $update): void
 
 function complete(array $agent, array $messages, array $config): string
 {
-    if (!allowedEndpoint($agent['endpoint'], $config)) {
-        throw new Problem('Der Endpunkt dieses Agenten ist nicht mehr freigegeben.', 422);
+    if (agentProblems($agent, $config) !== []) {
+        throw new Problem('Die Einstellungen dieses Agenten sind nicht vollständig oder nicht freigegeben.', 422);
     }
     $context = [];
     $bytes = 0;
@@ -105,7 +144,7 @@ function complete(array $agent, array $messages, array $config): string
         $context[] = ['role' => $message['role'], 'content' => $message['content']];
     }
     $payload = ['model' => $agent['model'], 'messages' => array_reverse($context), 'stream' => false,
-        'max_tokens' => $agent['max_tokens'] ?? 2048];
+        'max_tokens' => (int) ($agent['max_tokens'] ?? 2048)];
     if ($agent['reasoning_effort'] !== null) {
         $payload['reasoning_effort'] = $agent['reasoning_effort'];
     }
