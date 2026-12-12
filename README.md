@@ -4,6 +4,21 @@ Chat1 ist ein **Proof of Concept (PoC)** für eine PHP-Chat-Anwendung mit mehrer
 
 **Stand:** Die Startseite und die Datenstruktur sind vorbereitet. Registrierung, Login, Rechteprüfung und Chat sind noch nicht implementiert. Es gibt keine angelegten Benutzerkonten.
 
+## Geplante Chat-Funktionen
+
+Der Einstieg orientiert sich am vertrauten ChatGPT-Ablauf: Eine Person öffnet einen Chat und spricht direkt mit einem KI-Modell. Das Teilnehmermodell ist nicht auf 1:1 beschränkt. Ein Chat kann beliebig viele menschliche Teilnehmende und mehrere KI-Agenten verbinden (N:M):
+
+- **Direktchat:** Eine Person spricht mit einem KI-Modell.
+- **Gruppenchat:** Mehrere Menschen sprechen miteinander, ohne KI.
+- **Gemischter Chat:** Mehrere Menschen und ein oder mehrere KI-Agenten sprechen miteinander.
+- **Agentenchat:** Mehrere KI-Agenten sprechen miteinander, ohne dass ein Mensch am Gespräch teilnehmen muss.
+
+### Owner, Freigaben und Gäste
+
+Jeder Chat gehört genau einem Plattformkonto (**Owner**) und liegt einmalig in dessen Verzeichnis `data/users/<owner-id>/chats/`. Auch ein reiner Agentenchat hat einen menschlichen Owner mit Plattformkonto. Andere registrierte Benutzer erhalten vom Owner Zugriff auf den bestehenden Chat; es entstehen keine Kopien in ihren Benutzerordnern.
+
+Der Owner kann auch **Gäste ohne Plattformkonto** einladen. Die Einladungs-URL verweist auf einen bestimmten Chat und enthält ein **wiederverwendbares Token**. Damit kann der Gast demselben Chat auch später erneut beitreten, ohne sich zu registrieren. Der Owner legt den Nickname des Gastes fest. Der Link berechtigt nur zum eingeladenen Chat; die Chat-ID allein gewährt keinen Zugriff.
+
 ## Projektstruktur
 
 ```text
@@ -35,7 +50,7 @@ chat1/
 
 - **`system.json`** enthält Projektname, Zeitzone, Schemaversion und die Startwerte für die Benutzer-ID-Vergabe. Keine Zugangsdaten in die Beispielkonfiguration schreiben.
 - **`users.json`** enthält die Schemaversion und das Array `users`. Geplante Felder pro Konto: `id` (Hex-String, inklusive eventueller führender Nullen), `username`, `password_hash`, `last_logins` (Array erfolgreicher Anmeldungen) und `last_pw_check` (Zeitpunkt der letzten erfolgreichen Passwortprüfung, bis dahin `null`). Zeitpunkte werden als ISO 8601 in UTC gespeichert. Passwörter werden nie im Klartext gespeichert oder geloggt. Für die spätere Implementierung: `password_hash()` mit `PASSWORD_DEFAULT`, `password_verify()` zur Prüfung und `password_needs_rehash()` für Upgrades.
-- **`users/<user-id>/`** trennt Chats, Agentenerinnerungen, Notizen und Einstellungen pro Konto. Der Pfad wird nie aus dem Benutzernamen oder einer ungeprüften Anfrage gebildet. Die spätere Anwendung muss den Zugriff anhand des angemeldeten Kontos prüfen; eine ID ist kein Geheimnis und kein Berechtigungsnachweis.
+- **`users/<user-id>/`** trennt Chats, Agentenerinnerungen, Notizen und Einstellungen pro Konto. Der Pfad wird nie aus dem Benutzernamen oder einer ungeprüften Anfrage gebildet. Die spätere Anwendung prüft den Zugriff anhand des angemeldeten Kontos oder, für Gäste, anhand der Berechtigung aus einem gültigen Einladungs-Token. Eine ID allein ist kein Berechtigungsnachweis.
 - **ID-Vergabe (geplant):** Mit kryptografisch sicheren Zufallswerten bei vier kleingeschriebenen Hex-Zeichen beginnen. Nach 20 erfolglosen Versuchen die Länge um eins erhöhen und erneut bis zu 20-mal versuchen. Prüfung und Reservierung müssen unter derselben exklusiven Sperre erfolgen, damit parallele Anfragen weder die gleiche ID noch den gleichen Benutzerordner erhalten. Dabei sowohl `users.json` als auch bereits vorhandene Verzeichnisse berücksichtigen.
 
 ## Installation
