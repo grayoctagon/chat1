@@ -2,7 +2,7 @@
 
 Chat1 ist ein **Proof of Concept (PoC)** für eine PHP-Chat-Anwendung mit mehreren Benutzern. Die Anwendung soll vollständig dateibasiert arbeiten; eine relationale Datenbank ist nicht vorgesehen.
 
-**Stand:** Die Startseite und die Datenstruktur sind vorbereitet. Login, Rechteprüfung und Chat sind noch nicht implementiert. Es gibt keine angelegten Benutzerkonten.
+**Stand: Version 1** enthält Anmeldung, Passwortwechsel, persönliche Agenten und dateibasierte 1:1-Chats. Gruppen, Gäste und Freigaben sind geplant, aber noch nicht verfügbar.
 
 ## Geplante Chat-Funktionen
 
@@ -15,7 +15,7 @@ Der Einstieg orientiert sich am vertrauten ChatGPT-Ablauf: Eine Person öffnet e
 
 ### Erster Umfang und Konten
 
-Der erste Stand umfasst Login, Chatliste und das Anlegen eines Chats mit Nachrichtenaustausch. **Ein neuer Chat ist standardmäßig ein 1:1-Chat mit genau einem Agenten.** Der Agent antwortet automatisch auf jede Nachricht des Benutzers. Gruppen, Gäste und Freigaben folgen später auf demselben Teilnehmermodell.
+Version 1 umfasst Login, Chatliste und das Anlegen eines Chats mit Nachrichtenaustausch. **Ein neuer Chat ist ein 1:1-Chat mit genau einem Agenten.** Der Agent antwortet automatisch auf jede Nachricht des Benutzers. Fehlt wegen eines Modellfehlers eine Antwort, lässt sich die Anfrage ohne doppelte Nachricht wiederholen. Gruppen, Gäste und Freigaben folgen später auf demselben Teilnehmermodell.
 
 Es gibt keine öffentliche Registrierung. Neue Konten werden zunächst manuell in `data/users.json` mit einem per `password_hash()` erzeugten Hash angelegt. In den Kontoeinstellungen kann jedes Konto sein eigenes Passwort ändern.
 
@@ -39,7 +39,9 @@ Die erste Gruppenversion reagiert nur auf einfache `@Nickname`-Erwähnungen wie 
 
 ```text
 chat1/
-├── index.php                       # Bestehende Platzhalter-Startseite
+├── index.php                       # Einstieg und Formularaktionen
+├── app/                            # PHP-Logik und Ansichten
+├── assets/                         # Oberfläche (CSS und JavaScript)
 ├── README.md
 ├── LICENSE.txt
 ├── .gitignore
@@ -66,12 +68,12 @@ chat1/
 
 - **`system.json`** enthält Projektname, Zeitzone, Schemaversion und die Startwerte für die Benutzer-ID-Vergabe. Keine Zugangsdaten in die Beispielkonfiguration schreiben.
 - **`users.json`** enthält die Schemaversion und das Array `users`. Geplante Felder pro Konto: `id` (Hex-String, inklusive eventueller führender Nullen), `username`, `password_hash`, `last_logins` (Array erfolgreicher Anmeldungen) und `last_pw_check` (Zeitpunkt der letzten erfolgreichen Passwortprüfung, bis dahin `null`). Zeitpunkte werden als ISO 8601 in UTC gespeichert. Passwörter werden nie im Klartext gespeichert oder geloggt. Für die spätere Implementierung: `password_hash()` mit `PASSWORD_DEFAULT`, `password_verify()` zur Prüfung und `password_needs_rehash()` für Upgrades.
-- **`users/<user-id>/`** trennt Chats, Agentenerinnerungen, Notizen und Einstellungen pro Konto. Der Pfad wird nie aus dem Benutzernamen oder einer ungeprüften Anfrage gebildet. Die spätere Anwendung prüft den Zugriff anhand des angemeldeten Kontos oder, für Gäste, anhand der Berechtigung aus einem gültigen Einladungs-Token. Eine ID allein ist kein Berechtigungsnachweis.
+- **`users/<user-id>/`** trennt Chats, Agentenerinnerungen, Notizen und Einstellungen pro Konto. Der Pfad wird nie aus dem Benutzernamen oder einer ungeprüften Anfrage gebildet. Version 1 prüft den Zugriff anhand des angemeldeten Kontos. Für spätere Gäste ist die Berechtigung aus einem gültigen Einladungs-Token vorgesehen. Eine ID allein ist kein Berechtigungsnachweis.
 - **ID-Vergabe (geplant):** Mit kryptografisch sicheren Zufallswerten bei vier kleingeschriebenen Hex-Zeichen beginnen. Nach 20 erfolglosen Versuchen die Länge um eins erhöhen und erneut bis zu 20-mal versuchen. Prüfung und Reservierung müssen unter derselben exklusiven Sperre erfolgen, damit parallele Anfragen weder die gleiche ID noch den gleichen Benutzerordner erhalten. Dabei sowohl `users.json` als auch bereits vorhandene Verzeichnisse berücksichtigen.
 
 ## Installation
 
-Voraussetzung ist Apache 2.4 mit PHP. Nach einem frischen Checkout die beiden aktiven Dateien aus den Vorlagen anlegen, ohne vorhandene Daten zu ersetzen:
+Voraussetzung ist Apache 2.4 mit PHP 8.3 und aktivierten HTTP-Streams (`allow_url_fopen`). Es werden weder Composer-Pakete noch eine Datenbank benötigt. Nach einem frischen Checkout die beiden aktiven Dateien aus den Vorlagen anlegen, ohne vorhandene Daten zu ersetzen:
 
 ```sh
 umask 027
@@ -90,14 +92,39 @@ umask 027
 </Directory>
 ```
 
-Nach dem Setup prüfen: Die Startseite muss HTTP 200 liefern, während `data/users.json` und `data/system.json` per HTTP nicht abrufbar sein dürfen. Bei einem Reverse Proxy auch über dessen Adresse testen. Liegt ein Git-Checkout im Webroot, müssen `.git/` und lokale Betriebsnotizen ebenfalls für HTTP gesperrt sein. Der Apache-Benutzer braucht für den aktuellen Stand keine Schreibrechte im Datenordner. Die `.gitignore` hält Laufzeitdaten, Benutzerordner und lokale Betriebsnotizen aus Git heraus; sie schützt diese Dateien nicht vor HTTP-Zugriff.
+Nach dem Setup prüfen: Die Startseite muss HTTP 200 liefern, während `data/users.json` und `data/system.json` per HTTP nicht abrufbar sein dürfen. Bei einem Reverse Proxy auch über dessen Adresse testen. Liegt ein Git-Checkout im Webroot, müssen `.git/` und lokale Betriebsnotizen ebenfalls für HTTP gesperrt sein. Die `.gitignore` hält Laufzeitdaten, Benutzerordner und lokale Betriebsnotizen aus Git heraus; sie schützt diese Dateien nicht vor HTTP-Zugriff.
+
+### Startkonto `admin`
+
+Die Beispiel-Kontodatei enthält **`admin`** mit dem Startpasswort **`changeme`** als Passwort-Hash. Für die erste Anmeldung werden nur Benutzername und Passwort benötigt. **Das Startpasswort möglichst sofort in den Kontoeinstellungen ändern.** `admin` hat in Version 1 keine Sonderrechte.
+
+Für eine öffentlich erreichbare Installation das bekannte Startpasswort möglichst vor der Freigabe ersetzen oder den Startkonto-Eintrag entfernen und ein eigenes Konto anlegen.
+
+### Weitere Konten manuell einrichten
+
+1. In `data/users.json` einen Eintrag im Array `users` ergänzen: `id` (eindeutig, zunächst vier kleine Hex-Zeichen als String), `username` (eindeutig, ohne Beachtung der Groß-/Kleinschreibung), `password_hash`, `last_logins: []` und `last_pw_check: null`. Nur den Hash eintragen, niemals das Passwort. Das Passwort muss 12–72 Bytes lang sein.
+2. Für den Hash kann man das Passwort in Bash verdeckt einlesen und via stdin an PHP geben:
+
+   ```bash
+   read -rs -p 'Neues Passwort: ' chat1_password
+   printf '\n'
+   printf '%s' "$chat1_password" | php -r '$p = stream_get_contents(STDIN); if (strlen($p) < 12 || strlen($p) > 72) { fwrite(STDERR, "12–72 Bytes erforderlich.\n"); exit(1); } echo password_hash($p, PASSWORD_DEFAULT), PHP_EOL;'
+   unset chat1_password
+   ```
+
+3. Den Datenordner vor Beginn für den Webserver-Prozess einrichten: Schreibzugriff auf `data/` für Sperrdateien und den atomaren Austausch von `users.json` sowie auf `data/users/` für Benutzerordner. `users.json` muss durch den Webserver ersetzbar sein. `system.json`, `.htaccess` und Vorlagen sollen für ihn nur lesbar und gegen Austausch geschützt sein, z. B. mit einem Sticky Bit auf `data/` und unterschiedlichen Eigentümern. Für andere lokale Benutzer keine Rechte gewähren. Die Benutzerordner und -dateien entstehen bei der ersten Anmeldung; PHP-Sitzungen liegen in `data/sessions/`.
+4. Über HTTPS anmelden und unter **Einstellungen** einen Agenten anlegen. `session_cookie_secure` bleibt dafür `true`; `false` ist nur für isolierte lokale HTTP-Entwicklung gedacht.
+
+### Modell-Endpunkte
+
+Die Installation erlaubt nur vollständige, in `data/system.json` unter `allowed_agent_endpoints` hinterlegte Chat-Completions-URLs. Externe Endpunkte benötigen HTTPS; HTTP ist nur für Loopback-Adressen erlaubt. Weiterleitungen des Modellservers werden nicht verfolgt. API-Tokens stehen aktuell in den geschützten Benutzereinstellungen; sie werden nicht an den Browser zurückgegeben. Beim ersten Chat bleiben jüngere Nachrichten im Modellkontext (bis zu 30 Nachrichten, maximal 96 kB); der gespeicherte Verlauf bleibt vollständig. Version 1 liefert die Antwort nach Abschluss der Anfrage, ohne Streaming.
 
 ## Was vor einem Produktiveinsatz anders gelöst werden sollte
 
 - **Daten außerhalb des Webroots:** Nicht allein auf `.htaccess` und korrekte Proxy-Regeln verlassen. Den Datenordner außerhalb der öffentlich ausgelieferten Pfade ablegen und App-Prozesse mit eigenen, minimalen Dateirechten betreiben.
 - **Dateizugriffe und Skalierung:** `users.json` ist ein gemeinsamer Engpass. Für zuverlässige Schreibzugriffe sind eine stabile Sperrdatei, atomarer Austausch im selben Dateisystem und Wiederherstellung nach Teilfehlern nötig. Mehrere Server brauchen zusätzlich eine abgestimmte Speicherstrategie.
 - **Kurze IDs und Benutzertrennung:** Vier Hex-Zeichen sind leicht aufzuzählen. Für öffentlich sichtbare IDs längere Zufallswerte verwenden und in jedem Fall jeden Zugriff pro Konto autorisieren.
-- **Anmeldung und Browser-Sicherheit:** Sichere Session-Cookies, CSRF-Schutz, Schutz gegen Brute Force, Eingabeprüfung und kontextgerechtes HTML-Escaping implementieren und testen. Diese Funktionen sind im Grundgerüst nicht vorhanden.
+- **Anmeldung und Browser-Sicherheit:** Sichere Session-Cookies, CSRF-Schutz, Schutz gegen Brute Force, Eingabeprüfung und kontextgerechtes HTML-Escaping prüfen und den Schutz pro Deployment erweitern. Version 1 verwendet Session-Cookies, CSRF-Tokens, ein einfaches Login-Limit und rendert Chattext ohne HTML.
 - **Datenschutz und Betrieb:** Anmeldehistorie begrenzen, Lösch- und Aufbewahrungsregeln definieren, Backup und Wiederherstellung testen. Zugangsdaten gehören weder in Git noch in Protokolle oder Beispieldateien.
 
 Die folgenden zwei Abschnitte und die Lizenzdatei stammen aus der [ESP32-ESPNow-Remote-Controller-Vorlage](https://github.com/grayoctagon/ESP32-ESPNow-Remote-Controller/blob/0e8d49b3da60c36e6b775c54839cdd132d4e7ccf/README.md).

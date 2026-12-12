@@ -1,4 +1,12 @@
 {
   "schema_version": 1,
-  "users": []
+  "users": [
+    {
+      "id": "ad00",
+      "username": "admin",
+      "password_hash": "$2y$10$8OEhFAjXS/z5Kc5ZLUbacuLjl/jwv080Ttct621MAGr6jbU.hVEsq",
+      "last_logins": [],
+      "last_pw_check": null
+    }
+  ]
 }

@@ -5,5 +5,7 @@
   "user_ids": {
     "initial_hex_length": 4,
     "attempts_per_length": 20
-  }
+  },
+  "session_cookie_secure": true,
+  "allowed_agent_endpoints": []
 }
