@@ -2,7 +2,7 @@
 
 Chat1 ist ein **Proof of Concept (PoC)** für eine PHP-Chat-Anwendung mit mehreren Benutzern. Die Anwendung soll vollständig dateibasiert arbeiten; eine relationale Datenbank ist nicht vorgesehen.
 
-**Stand:** Die Startseite und die Datenstruktur sind vorbereitet. Registrierung, Login, Rechteprüfung und Chat sind noch nicht implementiert. Es gibt keine angelegten Benutzerkonten.
+**Stand:** Die Startseite und die Datenstruktur sind vorbereitet. Login, Rechteprüfung und Chat sind noch nicht implementiert. Es gibt keine angelegten Benutzerkonten.
 
 ## Geplante Chat-Funktionen
 
@@ -13,11 +13,27 @@ Der Einstieg orientiert sich am vertrauten ChatGPT-Ablauf: Eine Person öffnet e
 - **Gemischter Chat:** Mehrere Menschen und ein oder mehrere KI-Agenten sprechen miteinander.
 - **Agentenchat:** Mehrere KI-Agenten sprechen miteinander, ohne dass ein Mensch am Gespräch teilnehmen muss.
 
+### Erster Umfang und Konten
+
+Der erste Stand umfasst Login, Chatliste und das Anlegen eines Chats mit Nachrichtenaustausch. **Ein neuer Chat ist standardmäßig ein 1:1-Chat mit genau einem Agenten.** Der Agent antwortet automatisch auf jede Nachricht des Benutzers. Gruppen, Gäste und Freigaben folgen später auf demselben Teilnehmermodell.
+
+Es gibt keine öffentliche Registrierung. Neue Konten werden zunächst manuell in `data/users.json` mit einem per `password_hash()` erzeugten Hash angelegt. In den Kontoeinstellungen kann jedes Konto sein eigenes Passwort ändern.
+
+### Agenten pro Konto
+
+Benutzer verwalten ihre eigenen Agenten in den Kontoeinstellungen. Pro Agent hinterlegen sie **Nickname, Endpunkt-URL, Protokoll, API-Token und Modell**. In der Protokollauswahl gibt es zunächst nur **OpenAI-kompatible API**. Optionale Parameter lassen sich per Checkbox aktivieren und bei Bedarf konfigurieren (z. B. das Thinking-Level, sofern der Anbieter es unterstützt). API-Tokens bleiben serverseitig. Werkzeugaufrufe sollen später pro Agent verwaltbar sein; der erste Stand enthält keine speziellen Werkzeuge.
+
 ### Owner, Freigaben und Gäste
 
-Jeder Chat gehört genau einem Plattformkonto (**Owner**) und liegt einmalig in dessen Verzeichnis `data/users/<owner-id>/chats/`. Auch ein reiner Agentenchat hat einen menschlichen Owner mit Plattformkonto. Andere registrierte Benutzer erhalten vom Owner Zugriff auf den bestehenden Chat; es entstehen keine Kopien in ihren Benutzerordnern.
+Jeder Chat gehört genau einem Plattformkonto (**Owner**) und liegt einmalig in `data/users/<owner-id>/chats/`. Jedes registrierte Konto kann zu seinen Chats einladen. Freigaben verweisen auf den bestehenden Chat; andere Benutzer bekommen keine Kopie. Auch ein reiner Agentenchat hat einen Owner mit Plattformkonto.
 
-Der Owner kann auch **Gäste ohne Plattformkonto** einladen. Die Einladungs-URL verweist auf einen bestimmten Chat und enthält ein **wiederverwendbares Token**. Damit kann der Gast demselben Chat auch später erneut beitreten, ohne sich zu registrieren. Der Owner legt den Nickname des Gastes fest. Der Link berechtigt nur zum eingeladenen Chat; die Chat-ID allein gewährt keinen Zugriff.
+- **Nur lesen:** Der Owner erstellt einen Link mit einer teilbaren Freigabe-ID. Die Freigabe zeigt entweder auch künftige Nachrichten oder endet an einem vom Owner gewählten Stichtag.
+- **Lesen und schreiben:** Eingeladene erhalten Schreibrechte und müssen neue Nachrichten live sehen können. Gäste ohne Konto können mit einem **wiederverwendbaren, widerrufbaren Token** beitreten. Der Owner legt ihren Nickname fest. Beim Widerruf erlischt auch der Zugriff aus laufenden Gastsitzungen.
+- **Verlauf pro Freigabe:** Der Owner legt fest, ob der bisherige Verlauf sichtbar ist. Optional gilt eine Untergrenze für sichtbare Nachrichten (`not before`); bei Nur-Lesen-Freigaben ist zusätzlich eine Obergrenze (`not after`) möglich. Diese Grenzen betreffen Nachrichtenzeitpunkte, nicht die Gültigkeit des Links. Die Chat-ID allein gewährt keinen Zugriff.
+
+### Wann KI-Agenten in Gruppen antworten
+
+Die erste Gruppenversion reagiert nur auf einfache `@Nickname`-Erwähnungen wie `@chatGPT` oder `@qwen4`, noch ohne Hervorhebung oder Vorschläge beim Tippen. Später soll der Owner pro Chat alternativ einen Analysemodus aktivieren können: Jede Nachricht geht an alle beteiligten Agenten, und jeder Agent kann sich für **keine Antwort** entscheiden. Wie der Agent diese Entscheidung signalisiert (z. B. per Tool-Aufruf), bleibt offen.
 
 ## Projektstruktur
 
