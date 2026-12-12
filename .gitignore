@@ -1,0 +1,26 @@
+# Private configuration, account records and all runtime data.
+/data/*
+!/data/.htaccess
+!/data/system.example.json
+!/data/users.example.json
+!/data/users/
+/data/users/*
+!/data/users/.gitkeep
+!/data/_user-template/
+/data/_user-template/*
+!/data/_user-template/agent-memories.json
+!/data/_user-template/notes.json
+!/data/_user-template/user-settings.json
+!/data/_user-template/chats/
+/data/_user-template/chats/*
+!/data/_user-template/chats/.gitkeep
+
+# Local secrets must never enter source control.
+/.env
+/.env.*
+
+#Syncthing
+.stignore
+/.stfolder
+
+#other

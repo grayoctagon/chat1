@@ -1,0 +1,9 @@
+{
+  "schema_version": 1,
+  "project_name": "Chat1",
+  "timezone": "Europe/Vienna",
+  "user_ids": {
+    "initial_hex_length": 4,
+    "attempts_per_length": 20
+  }
+}
