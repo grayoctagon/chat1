@@ -38,11 +38,9 @@ chat1/
 - **`users/<user-id>/`** trennt Chats, Agentenerinnerungen, Notizen und Einstellungen pro Konto. Der Pfad wird nie aus dem Benutzernamen oder einer ungeprüften Anfrage gebildet. Die spätere Anwendung muss den Zugriff anhand des angemeldeten Kontos prüfen; eine ID ist kein Geheimnis und kein Berechtigungsnachweis.
 - **ID-Vergabe (geplant):** Mit kryptografisch sicheren Zufallswerten bei vier kleingeschriebenen Hex-Zeichen beginnen. Nach 20 erfolglosen Versuchen die Länge um eins erhöhen und erneut bis zu 20-mal versuchen. Prüfung und Reservierung müssen unter derselben exklusiven Sperre erfolgen, damit parallele Anfragen weder die gleiche ID noch den gleichen Benutzerordner erhalten. Dabei sowohl `users.json` als auch bereits vorhandene Verzeichnisse berücksichtigen.
 
-## Lokaler Betrieb
+## Installation
 
-Voraussetzung ist Apache 2.4 mit PHP. In dieser Installation lauscht Apache auf `127.0.0.1:8081`; nginx reicht `/a/chat1/` an Apache unter `/chat1/` weiter. Die öffentliche Testadresse ist [home2.8th.at/ai/a/chat1/](https://home2.8th.at/ai/a/chat1/).
-
-Nach einem frischen Checkout die beiden aktiven Dateien aus den Vorlagen anlegen, ohne vorhandene Daten zu ersetzen:
+Voraussetzung ist Apache 2.4 mit PHP. Nach einem frischen Checkout die beiden aktiven Dateien aus den Vorlagen anlegen, ohne vorhandene Daten zu ersetzen:
 
 ```sh
 umask 027
@@ -50,10 +48,10 @@ umask 027
 [ -e data/users.json ] || cp data/users.example.json data/users.json
 ```
 
-`data/.htaccess` enthält `Require all denied`. Apache muss für **genau dieses Verzeichnis** `AllowOverrideList Require` erlauben, sonst kann die Datei ignoriert werden. Für diese Installation ist außerdem direkt in Apache eine Sperre konfiguriert; auch versteckte Pfade wie `.git/` sind gesperrt. Beispiel für den Datenordner (absoluten Pfad anpassen):
+`data/.htaccess` enthält `Require all denied`. Damit Apache diese Regel liest, muss für den Datenordner `AllowOverrideList Require` gesetzt sein. Eine direkte Sperre in der Serverkonfiguration schützt den Ordner zusätzlich, falls die `.htaccess` fehlt. Den Beispielpfad an die eigene Installation anpassen:
 
 ```apache
-<Directory "/var/www/apache-local/chat1/data">
+<Directory "/pfad/zum/projekt/data">
     Options None
     AllowOverride None
     AllowOverrideList Require
@@ -61,7 +59,7 @@ umask 027
 </Directory>
 ```
 
-Nach dem Setup prüfen: Die Startseite muss `200` liefern; `data/users.json` und `data/system.json` müssen über HTTP gesperrt sein, auch hinter einem Reverse Proxy. Laufzeitdateien und Benutzerordner stehen in `.gitignore`. Für den aktuellen Stand braucht der Apache-Benutzer keine Schreibrechte; die Dateien sind für ihn nur lesbar. `.gitignore` schützt nicht vor HTTP-Zugriff und entfernt keine bereits eingecheckten Daten.
+Nach dem Setup prüfen: Die Startseite muss HTTP 200 liefern, während `data/users.json` und `data/system.json` per HTTP nicht abrufbar sein dürfen. Bei einem Reverse Proxy auch über dessen Adresse testen. Liegt ein Git-Checkout im Webroot, müssen `.git/` und lokale Betriebsnotizen ebenfalls für HTTP gesperrt sein. Der Apache-Benutzer braucht für den aktuellen Stand keine Schreibrechte im Datenordner. Die `.gitignore` hält Laufzeitdaten, Benutzerordner und lokale Betriebsnotizen aus Git heraus; sie schützt diese Dateien nicht vor HTTP-Zugriff.
 
 ## Was vor einem Produktiveinsatz anders gelöst werden sollte
 

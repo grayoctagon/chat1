@@ -23,4 +23,5 @@
 .stignore
 /.stfolder
 
-#other
+# Lokale Hinweise zur Testumgebung
+/AGENTS.md
