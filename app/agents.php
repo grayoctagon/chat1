@@ -311,12 +311,16 @@ function complete(array $agent, array $messages, array $config): string
         }
         $context[] = ['role' => $message['role'], 'content' => $message['content']];
     }
-    $payload = ['model' => $agent['model'], 'messages' => array_reverse($context), 'stream' => false,
-        'max_tokens' => (int) ($agent['max_tokens'] ?? 2048)];
+    $endpoint = modelEndpoint($agent['endpoint'], $config);
+    $payload = ['model' => $agent['model'], 'messages' => array_reverse($context), 'stream' => false];
+    if ($agent['max_tokens'] !== null) {
+        // Keep the legacy parameter for compatible servers; newer OpenAI models reject it.
+        $limitField = $endpoint['host'] === 'api.openai.com' ? 'max_completion_tokens' : 'max_tokens';
+        $payload[$limitField] = (int) $agent['max_tokens'];
+    }
     if ($agent['reasoning_effort'] !== null) {
         $payload['reasoning_effort'] = $agent['reasoning_effort'];
     }
-    $endpoint = modelEndpoint($agent['endpoint'], $config);
     [$status, $result] = modelRequest($endpoint, $agent['api_token'], 40.0, json_encode($payload, JSON_THROW_ON_ERROR));
     if ($status < 200 || $status >= 300 || $result === null) {
         throw new Problem('Der Modellserver ist nicht erreichbar oder hat einen Fehler gemeldet. Du kannst dieselbe Nachricht erneut versuchen.', 502);
