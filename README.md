@@ -21,7 +21,9 @@ Es gibt keine öffentliche Registrierung. Neue Konten werden zunächst manuell i
 
 ### Agenten pro Konto
 
-Benutzer verwalten ihre eigenen Agenten in den Kontoeinstellungen. Pro Agent hinterlegen sie **Nickname, Endpunkt-URL, Protokoll, API-Token und Modell**. In der Protokollauswahl gibt es zunächst nur **OpenAI-kompatible API**. Optionale Parameter lassen sich per Checkbox aktivieren und bei Bedarf konfigurieren (z. B. das Thinking-Level, sofern der Anbieter es unterstützt). API-Tokens bleiben serverseitig. Werkzeugaufrufe sollen später pro Agent verwaltbar sein; der erste Stand enthält keine speziellen Werkzeuge.
+Benutzer verwalten ihre eigenen Agenten in den Kontoeinstellungen. Pro Agent hinterlegen sie **Nickname, Endpunkt-URL, Protokoll, API-Token und Modell**. In der Protokollauswahl gibt es zunächst nur **OpenAI-kompatible API**. API-Tokens bleiben serverseitig. Werkzeugaufrufe sollen später pro Agent verwaltbar sein; der erste Stand enthält keine speziellen Werkzeuge.
+
+**Optionale Modellparameter werden nur gesendet, wenn ihre Checkbox aktiviert ist.** Das gilt für das Thinking-Level (`reasoning_effort`) und das Antwortlimit (`max_completion_tokens` bei OpenAI, sonst `max_tokens`). Ohne Häkchen fehlt das jeweilige Feld vollständig im API-Request – auch wenn im Formular ein Wert angezeigt wird. Dann gilt das Standardverhalten des Anbieters.
 
 In der Agententabelle kann man Agenten bearbeiten oder löschen. **Agent hinzufügen** legt sofort einen Entwurf (`is_draft`) an und öffnet die getrennte Eingabemaske. Unvollständige Angaben sind speicherbar. Ein Agent wird für neue Chats erst angeboten, wenn seine Angaben gültig sind und **Ist Entwurf** ausgeschaltet ist. Beim Löschen bleiben bestehende Chatverläufe erhalten.
 
