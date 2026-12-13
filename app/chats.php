@@ -48,7 +48,7 @@ function createChat(array $account, array $config): string
     });
 }
 
-function sendTurn(array $account, string $chatId, bool $retry, array $config): void
+function sendTurn(array $account, string $chatId, bool $retry, array $config, ?callable $emit = null): void
 {
     $owner = $account['id'];
     $path = chatPath($owner, $chatId);
@@ -61,7 +61,7 @@ function sendTurn(array $account, string $chatId, bool $retry, array $config): v
         throw new Problem('Schreib zuerst eine Nachricht.', 422);
     }
     // Per-chat lock stays held across the request. The session itself has already been closed.
-    locked($path . '.lock', static function () use ($path, $owner, $text, $turn, $retry, $config): void {
+    locked($path . '.lock', static function () use ($path, $owner, $text, $turn, $retry, $config, $emit): void {
         $chat = readJson($path);
         $last = $chat['messages'][array_key_last($chat['messages'])] ?? null;
         if (!$retry && in_array($turn, array_column($chat['messages'], 'id'), true)) {
@@ -91,7 +91,15 @@ function sendTurn(array $account, string $chatId, bool $retry, array $config): v
             $chat['updated_at'] = utcNow();
             writeJson($path, $chat);
         }
-        $answer = complete($agent, $chat['messages'], $config);
+        $onDelta = null;
+        if ($emit !== null) {
+            // A retry is only offered after the original user message is safely stored.
+            $emit(['type' => 'start', 'nickname' => $agent['nickname'], 'message' => $retry ? null : $text]);
+            $onDelta = static function (string $delta) use ($emit): void {
+                $emit(['type' => 'delta', 'text' => $delta]);
+            };
+        }
+        $answer = complete($agent, $chat['messages'], $config, $onDelta);
         $chat['messages'][] = ['id' => bin2hex(random_bytes(16)), 'role' => 'assistant', 'author_id' => $agentId,
             'nickname' => $agent['nickname'], 'content' => $answer, 'created_at' => utcNow()];
         $chat['updated_at'] = utcNow();

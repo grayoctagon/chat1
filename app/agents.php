@@ -89,10 +89,10 @@ function modelConnection(array $endpoint): string
     return $endpoint['scheme'] . '://' . $socketHost . ':' . $endpoint['port'] . $endpoint['path'];
 }
 
-function modelRequest(array $endpoint, string $token, float $timeout, ?string $payload = null, int $maxBytes = 1048576): array
+function openModelResponse(array $endpoint, string $token, float $timeout, ?string $payload, string $accept): array
 {
     $connection = modelConnection($endpoint);
-    $headers = ['Accept: application/json', 'Connection: close', 'Host: ' . $endpoint['authority']];
+    $headers = ['Accept: ' . $accept, 'Connection: close', 'Host: ' . $endpoint['authority']];
     if ($token !== '') {
         $headers[] = 'Authorization: Bearer ' . $token;
     }
@@ -105,9 +105,29 @@ function modelRequest(array $endpoint, string $token, float $timeout, ?string $p
     $http['header'] = $headers;
     $options = stream_context_create(['http' => $http,
         'ssl' => ['peer_name' => $endpoint['host'], 'verify_peer' => true, 'verify_peer_name' => true]]);
-    $result = @file_get_contents($connection, false, $options, 0, $maxBytes + 1);
+    $stream = @fopen($connection, 'rb', false, $options);
     preg_match('~^HTTP/\S+ (\d{3})\b~', $http_response_header[0] ?? '', $status);
-    return [(int) ($status[1] ?? 0), $result !== false && strlen($result) <= $maxBytes ? $result : null];
+    $contentType = '';
+    foreach ($http_response_header ?? [] as $header) {
+        if (stripos($header, 'Content-Type:') === 0) {
+            $contentType = strtolower(trim(explode(';', substr($header, 13), 2)[0]));
+        }
+    }
+    return [(int) ($status[1] ?? 0), $stream, $contentType];
+}
+
+function modelRequest(array $endpoint, string $token, float $timeout, ?string $payload = null, int $maxBytes = 1048576): array
+{
+    [$status, $stream] = openModelResponse($endpoint, $token, $timeout, $payload, 'application/json');
+    if ($stream === false) {
+        return [$status, null];
+    }
+    try {
+        $result = stream_get_contents($stream, $maxBytes + 1);
+    } finally {
+        fclose($stream);
+    }
+    return [$status, $result !== false && strlen($result) <= $maxBytes ? $result : null];
 }
 
 function discoverAgentModels(string $user, array $config): array
@@ -297,7 +317,7 @@ function updateAgents(string $user, callable $update): void
     });
 }
 
-function complete(array $agent, array $messages, array $config): string
+function complete(array $agent, array $messages, array $config, ?callable $onDelta = null): string
 {
     if (agentProblems($agent, $config) !== []) {
         throw new Problem('Die Einstellungen dieses Agenten sind nicht vollständig oder nicht freigegeben.', 422);
@@ -312,7 +332,7 @@ function complete(array $agent, array $messages, array $config): string
         $context[] = ['role' => $message['role'], 'content' => $message['content']];
     }
     $endpoint = modelEndpoint($agent['endpoint'], $config);
-    $payload = ['model' => $agent['model'], 'messages' => array_reverse($context), 'stream' => false];
+    $payload = ['model' => $agent['model'], 'messages' => array_reverse($context), 'stream' => $onDelta !== null];
     if ($agent['max_tokens'] !== null) {
         // Keep the legacy parameter for compatible servers; newer OpenAI models reject it.
         $limitField = $endpoint['host'] === 'api.openai.com' ? 'max_completion_tokens' : 'max_tokens';
@@ -321,12 +341,93 @@ function complete(array $agent, array $messages, array $config): string
     if ($agent['reasoning_effort'] !== null) {
         $payload['reasoning_effort'] = $agent['reasoning_effort'];
     }
+    if ($onDelta !== null) {
+        return streamCompletion($endpoint, $agent['api_token'], $payload, $onDelta);
+    }
     [$status, $result] = modelRequest($endpoint, $agent['api_token'], 40.0, json_encode($payload, JSON_THROW_ON_ERROR));
     if ($status < 200 || $status >= 300 || $result === null) {
         throw new Problem('Der Modellserver ist nicht erreichbar oder hat einen Fehler gemeldet. Du kannst dieselbe Nachricht erneut versuchen.', 502);
     }
     $response = json_decode($result, true, 64);
-    $answer = $response['choices'][0]['message']['content'] ?? null;
+    return completionText($response['choices'][0]['message']['content'] ?? null);
+}
+
+function streamCompletion(array $endpoint, string $token, array $payload, callable $onDelta): string
+{
+    $request = json_encode($payload, JSON_THROW_ON_ERROR);
+    [$status, $stream, $contentType] = openModelResponse($endpoint, $token, 40.0, $request, 'text/event-stream, application/json');
+    if ($stream === false) {
+        throw new Problem('Der Modellserver ist nicht erreichbar. Du kannst dieselbe Nachricht erneut versuchen.', 502);
+    }
+    try {
+        if ($status >= 200 && $status < 300 && $contentType === 'text/event-stream') {
+            return readCompletionStream($stream, $onDelta);
+        }
+        // Some compatible servers return ordinary JSON even when asked to stream.
+        $result = stream_get_contents($stream, 1048577);
+    } finally {
+        fclose($stream);
+    }
+    $response = $result !== false && strlen($result) <= 1048576 ? json_decode($result, true, 64) : null;
+    if (in_array($status, [400, 422], true) && ($response['error']['param'] ?? null) === 'stream') {
+        // Only retry a request explicitly rejected before generation for this parameter.
+        $payload['stream'] = false;
+        [$status, $result] = modelRequest($endpoint, $token, 40.0, json_encode($payload, JSON_THROW_ON_ERROR));
+        $response = json_decode($result ?? '', true, 64);
+    }
+    if ($status < 200 || $status >= 300 || !is_array($response)) {
+        throw new Problem('Der Modellserver hat keine nutzbare Antwort geliefert. Du kannst dieselbe Nachricht erneut versuchen.', 502);
+    }
+    $answer = completionText($response['choices'][0]['message']['content'] ?? null);
+    $onDelta($answer);
+    return $answer;
+}
+
+/** @param resource $stream */
+function readCompletionStream($stream, callable $onDelta): string
+{
+    $data = [];
+    $answer = '';
+    $bytes = 0;
+    while (($line = fgets($stream, 1048577)) !== false) {
+        $bytes += strlen($line);
+        if ($bytes > 4194304 || !str_ends_with($line, "\n")) {
+            break;
+        }
+        $line = rtrim($line, "\r\n");
+        if (str_starts_with($line, 'data:')) {
+            $data[] = ltrim(substr($line, 5), ' ');
+        }
+        if ($line !== '' || $data === []) {
+            continue;
+        }
+        $event = implode("\n", $data);
+        $data = [];
+        if ($event === '[DONE]') {
+            return completionText($answer);
+        }
+        $chunk = json_decode($event, true, 64);
+        if (!is_array($chunk) || isset($chunk['error'])) {
+            break;
+        }
+        $choice = $chunk['choices'][0] ?? [];
+        $delta = $choice['delta']['content'] ?? null;
+        if (is_string($delta) && $delta !== '') {
+            $answer .= $delta;
+            if (strlen($answer) > 80000) {
+                break;
+            }
+            $onDelta($delta);
+        }
+        if (is_string($choice['finish_reason'] ?? null)) {
+            return completionText($answer);
+        }
+    }
+    throw new Problem('Die Antwort wurde unterbrochen. Du kannst dieselbe Nachricht erneut versuchen.', 502);
+}
+
+function completionText(mixed $answer): string
+{
     if (!is_string($answer) || trim($answer) === '' || strlen($answer) > 80000) {
         throw new Problem('Der Modellserver hat keine verwendbare Textantwort geliefert.', 502);
     }

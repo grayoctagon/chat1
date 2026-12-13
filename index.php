@@ -31,6 +31,34 @@ function jsonResponse(array $data, int $status = 200): never
     exit;
 }
 
+function streamChatTurn(array $user, string $chatId, bool $retry, array $config): never
+{
+    header('Content-Type: text/event-stream; charset=UTF-8');
+    header('Cache-Control: no-store, no-transform');
+    header('X-Accel-Buffering: no');
+    ini_set('zlib.output_compression', '0');
+    if (function_exists('apache_setenv')) {
+        apache_setenv('no-gzip', '1');
+    }
+    while (ob_get_level() > 0 && @ob_end_clean()) {
+        // Clear removable PHP output buffers before flushing events.
+    }
+    $emit = static function (array $event): void {
+        echo 'data: ', json_encode($event, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE), "\n\n";
+        flush();
+    };
+    try {
+        sendTurn($user, $chatId, $retry, $config, $emit);
+        $emit(['type' => 'done']);
+    } catch (Problem $failure) {
+        $emit(['type' => 'error', 'message' => $failure->getMessage()]);
+    } catch (Throwable $failure) {
+        error_log('Chat1 request failed: ' . get_class($failure) . ' at ' . basename($failure->getFile()) . ':' . $failure->getLine());
+        $emit(['type' => 'error', 'message' => 'Die Antwort konnte nicht abgeschlossen werden. Bitte versuche es erneut.']);
+    }
+    exit;
+}
+
 try {
     $config = readJson(CHAT1_DATA . '/system.json');
     $secure = ($config['session_cookie_secure'] ?? true) !== false;
@@ -43,6 +71,8 @@ try {
     $csrf = $_SESSION['csrf'];
     $method = $_SERVER['REQUEST_METHOD'];
     $modelLookup = $method === 'POST' && ($_POST['action'] ?? null) === 'list_agent_models';
+    $chatStream = $method === 'POST' && ($_SERVER['HTTP_ACCEPT'] ?? '') === 'text/event-stream'
+        && in_array($_POST['action'] ?? null, ['send', 'retry'], true);
     $settings = ($_GET['view'] ?? null) === 'settings';
     $chatId = is_string($_GET['chat'] ?? null) ? $_GET['chat'] : '';
     $notice = null;
@@ -97,6 +127,9 @@ try {
                 case 'retry':
                     $chatId = field('chat_id', 32);
                     session_write_close();
+                    if ($chatStream) {
+                        streamChatTurn($user, $chatId, $action === 'retry', $config);
+                    }
                     sendTurn($user, $chatId, $action === 'retry', $config);
                     redirect('?chat=' . $chatId);
                 default:
@@ -113,7 +146,7 @@ try {
             };
         }
     } catch (Problem $failure) {
-        if ($modelLookup) {
+        if ($modelLookup || $chatStream) {
             jsonResponse(['error' => $failure->getMessage()], $failure->getCode());
         }
         http_response_code($failure->getCode());

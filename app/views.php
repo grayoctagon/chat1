@@ -17,7 +17,7 @@ function pageHeader(string $title): void
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title><?= e($title) ?> · Chat1</title>
     <link rel="stylesheet" href="./assets/chat.css">
-    <script defer src="./assets/chat.js?v=2"></script>
+    <script defer src="./assets/chat.js?v=3"></script>
 </head>
 <body>
     <?php
@@ -134,10 +134,11 @@ function conversation(array $user, string $csrf, array $chat, array $agents, arr
     $participant = $chat['participants'][1];
     $agent = findAgent($agents, $participant['id']);
     $pending = $chat['messages'][array_key_last($chat['messages'])] ?? null;
+    $needsRetry = ($pending['role'] ?? '') === 'user';
     ?>
     <header class="chat-header"><h1><?= e($chat['title']) ?></h1><p><?= e($agent['nickname'] ?? $participant['nickname']) ?></p></header>
-    <div class="content conversation">
-        <?php if ($chat['messages'] === []): ?><p class="hint">Schreib eine Nachricht, um den Chat zu beginnen.</p><?php endif; ?>
+    <div class="content conversation" data-chat-user="<?= e($user['username']) ?>" data-chat-url="./?chat=<?= e($chat['id']) ?>">
+        <?php if ($chat['messages'] === []): ?><p class="hint" data-empty-conversation>Schreib eine Nachricht, um den Chat zu beginnen.</p><?php endif; ?>
         <?php foreach ($chat['messages'] as $message): ?>
             <article class="message <?= $message['role'] === 'user' ? 'message-user' : '' ?>">
                 <h2><?= e($message['role'] === 'user' ? $user['username'] : $message['nickname']) ?></h2>
@@ -146,24 +147,19 @@ function conversation(array $user, string $csrf, array $chat, array $agents, arr
         <?php endforeach; ?>
         <div class="composer">
             <?php feedback($error); ?>
+            <p class="feedback" data-stream-error role="alert" hidden></p>
             <?php if ($agent === null): ?>
                 <p class="hint">Der Agent wurde entfernt. Der Chatverlauf bleibt verfügbar.</p>
             <?php elseif (agentProblems($agent, $config) !== []): ?>
                 <p class="hint">Dieser Agent ist noch nicht einsatzbereit. <a href="./?view=settings&amp;agent=<?= e($agent['id']) ?>#agent-form">Agent bearbeiten</a></p>
-            <?php elseif (($pending['role'] ?? '') === 'user'): ?>
-                <form action="./" method="post" class="stack" data-send>
-                    <?php actionFields($csrf, 'retry'); ?>
-                    <input type="hidden" name="chat_id" value="<?= e($chat['id']) ?>">
-                    <input type="hidden" name="turn_id" value="<?= e($pending['id']) ?>">
-                    <button class="primary">Antwort erneut versuchen</button>
-                </form>
             <?php else: ?>
                 <form action="./" method="post" class="stack" data-send>
-                    <?php actionFields($csrf, 'send'); ?>
+                    <?php actionFields($csrf, $needsRetry ? 'retry' : 'send'); ?>
                     <input type="hidden" name="chat_id" value="<?= e($chat['id']) ?>">
-                    <input type="hidden" name="turn_id" value="<?= bin2hex(random_bytes(16)) ?>">
-                    <label>Nachricht<textarea required name="message" rows="3" maxlength="12000" placeholder="Nachricht schreiben"></textarea></label>
-                    <button class="primary">Senden</button>
+                    <input type="hidden" name="turn_id" value="<?= $needsRetry ? e($pending['id']) : bin2hex(random_bytes(16)) ?>">
+                    <label<?= $needsRetry ? ' hidden' : '' ?>>Nachricht<textarea required name="message" rows="3"
+                        maxlength="12000" placeholder="Nachricht schreiben"<?= $needsRetry ? ' disabled' : '' ?>></textarea></label>
+                    <button class="primary"><?= $needsRetry ? 'Antwort erneut versuchen' : 'Senden' ?></button>
                 </form>
             <?php endif; ?>
         </div>

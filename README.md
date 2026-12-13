@@ -2,7 +2,7 @@
 
 Chat1 ist ein **Proof of Concept (PoC)** für eine PHP-Chat-Anwendung mit mehreren Benutzern. Die Anwendung soll vollständig dateibasiert arbeiten; eine relationale Datenbank ist nicht vorgesehen.
 
-**Stand: Version 1** enthält Anmeldung, Profil- und Passwortänderung, persönliche Agenten und dateibasierte 1:1-Chats. Gruppen, Gäste und Freigaben sind geplant, aber noch nicht verfügbar.
+**Stand: Version 1.1** enthält Anmeldung, Profil- und Passwortänderung, persönliche Agenten und dateibasierte 1:1-Chats mit Streaming. Gruppen, Gäste und Freigaben sind geplant, aber noch nicht verfügbar.
 
 ## Geplante Chat-Funktionen
 
@@ -15,7 +15,7 @@ Der Einstieg orientiert sich am vertrauten ChatGPT-Ablauf: Eine Person öffnet e
 
 ### Erster Umfang und Konten
 
-Version 1 umfasst Login, Chatliste und das Anlegen eines Chats mit Nachrichtenaustausch. **Ein neuer Chat ist ein 1:1-Chat mit genau einem Agenten.** Der Agent antwortet automatisch auf jede Nachricht des Benutzers. Fehlt wegen eines Modellfehlers eine Antwort, lässt sich die Anfrage ohne doppelte Nachricht wiederholen. Gruppen, Gäste und Freigaben folgen später auf demselben Teilnehmermodell.
+**Ein neuer Chat ist ein 1:1-Chat mit genau einem Agenten.** Der Agent antwortet automatisch auf jede Nachricht des Benutzers. Antworttext erscheint schon beim Generieren. Wird der Stream unterbrochen, bleibt der angezeigte Teil bis zum Neuladen sichtbar und ist als unvollständig markiert. Im Verlauf werden nur abgeschlossene Modellantworten gespeichert. Mit **Antwort erneut versuchen** bleibt die ursprüngliche Nutzernachricht einmal im Verlauf. Gruppen, Gäste und Freigaben folgen später auf demselben Teilnehmermodell.
 
 Es gibt keine öffentliche Registrierung. Neue Konten werden zunächst manuell in `data/users.json` mit einem per `password_hash()` erzeugten Hash angelegt. In den Kontoeinstellungen kann jedes Konto seinen Benutzernamen und sein Passwort ändern. Der Benutzername gilt sowohl für die Anmeldung als auch als Nickname im Chat. Die Benutzer-ID und bestehende Chats bleiben beim Umbenennen erhalten.
 
@@ -123,7 +123,9 @@ Für eine öffentlich erreichbare Installation das bekannte Startpasswort mögli
 
 ### Modell-Endpunkte
 
-Öffentliche HTTPS-Endpunkte lassen sich frei eingeben; verwende die vollständige Chat-Completions-URL des Anbieters. Beim Senden verbindet sich Chat1 mit einer geprüften öffentlichen IP-Adresse und prüft das TLS-Zertifikat gegen den Domainnamen. Lokale Loopback-Endpunkte sind nur als Ausnahmen unter `allowed_agent_endpoints` in `data/system.json` zugelassen und dürfen dort auch HTTP verwenden. Weiterleitungen des Modellservers werden nicht verfolgt. API-Tokens stehen aktuell in den geschützten Benutzereinstellungen; sie werden nicht an den Browser zurückgegeben. Beim ersten Chat bleiben jüngere Nachrichten im Modellkontext (bis zu 30 Nachrichten, maximal 96 kB); der gespeicherte Verlauf bleibt vollständig. Version 1 liefert die Antwort nach Abschluss der Anfrage, ohne Streaming.
+Öffentliche HTTPS-Endpunkte lassen sich frei eingeben; verwende die vollständige Chat-Completions-URL des Anbieters. Beim Senden verbindet sich Chat1 mit einer geprüften öffentlichen IP-Adresse und prüft das TLS-Zertifikat gegen den Domainnamen. Lokale Loopback-Endpunkte sind nur als Ausnahmen unter `allowed_agent_endpoints` in `data/system.json` zugelassen und dürfen dort auch HTTP verwenden. Weiterleitungen des Modellservers werden nicht verfolgt. API-Tokens stehen aktuell in den geschützten Benutzereinstellungen; sie werden nicht an den Browser zurückgegeben. Die jüngeren Nachrichten bleiben im Modellkontext (bis zu 30 Nachrichten, maximal 96 kB); der gespeicherte Verlauf bleibt vollständig.
+
+Chat1 streamt Antworten per Server-Sent Events (SSE) über einen authentifizierten POST. Reverse Proxies sollten `text/event-stream` ohne Pufferung weiterleiten. Ohne JavaScript oder wenn der Modellserver nur eine vollständige JSON-Antwort liefert, erscheint der Text am Ende der Anfrage.
 
 ## Was vor einem Produktiveinsatz anders gelöst werden sollte
 
