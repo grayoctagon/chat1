@@ -22,6 +22,15 @@ function redirect(string $query = ''): never
     exit;
 }
 
+function jsonResponse(array $data, int $status = 200): never
+{
+    $body = json_encode($data, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE);
+    header('Content-Type: application/json; charset=UTF-8');
+    http_response_code($status);
+    echo $body;
+    exit;
+}
+
 try {
     $config = readJson(CHAT1_DATA . '/system.json');
     $secure = ($config['session_cookie_secure'] ?? true) !== false;
@@ -33,6 +42,7 @@ try {
     $user = sessionUser();
     $csrf = $_SESSION['csrf'];
     $method = $_SERVER['REQUEST_METHOD'];
+    $modelLookup = $method === 'POST' && ($_POST['action'] ?? null) === 'list_agent_models';
     $settings = ($_GET['view'] ?? null) === 'settings';
     $chatId = is_string($_GET['chat'] ?? null) ? $_GET['chat'] : '';
     $notice = null;
@@ -78,6 +88,9 @@ try {
                     $settings = true;
                     deleteAgent($user['id'], field('agent_id', 32));
                     redirect('?view=settings&saved=removed#agents');
+                case 'list_agent_models':
+                    session_write_close();
+                    jsonResponse(discoverAgentModels($user['id'], $config));
                 case 'create_chat':
                     redirect('?chat=' . createChat($user, $config));
                 case 'send':
@@ -100,6 +113,9 @@ try {
             };
         }
     } catch (Problem $failure) {
+        if ($modelLookup) {
+            jsonResponse(['error' => $failure->getMessage()], $failure->getCode());
+        }
         http_response_code($failure->getCode());
         $error = $failure->getMessage();
     }

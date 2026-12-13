@@ -17,7 +17,7 @@ function pageHeader(string $title): void
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title><?= e($title) ?> · Chat1</title>
     <link rel="stylesheet" href="./assets/chat.css">
-    <script defer src="./assets/chat.js"></script>
+    <script defer src="./assets/chat.js?v=2"></script>
 </head>
 <body>
     <?php
@@ -247,6 +247,10 @@ function agentList(string $csrf, array $agents, array $config): void
 function agentEditor(string $csrf, array $agent, array $config): void
 {
     $problems = agentProblems($agent, $config);
+    $suggestedEndpoints = array_unique([
+        'https://api.openai.com/v1/chat/completions',
+        ...($config['allowed_agent_endpoints'] ?? []),
+    ]);
     ?>
     <section class="panel agent-editor" id="agent-form">
         <h2>Agent bearbeiten</h2>
@@ -260,10 +264,21 @@ function agentEditor(string $csrf, array $agent, array $config): void
             <?php endif; ?>
             <div class="field-grid">
                 <label>Nickname<input name="nickname" maxlength="60" value="<?= e($agent['nickname']) ?>"></label>
-                <label>Modell<input name="model" maxlength="160" value="<?= e($agent['model']) ?>"></label>
+                <div class="model-field">
+                    <div class="model-field-label">
+                        <label for="agent-model">Modell</label>
+                        <button type="button" class="model-info" data-model-info hidden aria-haspopup="dialog"
+                            aria-controls="agent-models" aria-label="Verfügbare Modelle anzeigen" title="Verfügbare Modelle anzeigen">ℹ️</button>
+                    </div>
+                    <input id="agent-model" name="model" maxlength="160" value="<?= e($agent['model']) ?>">
+                </div>
                 <label>Protokoll<select name="protocol"><option value="openai">OpenAI-kompatible API</option></select></label>
                 <label>Endpunkt-URL<input name="endpoint" inputmode="url" list="endpoints" maxlength="1024" value="<?= e($agent['endpoint']) ?>"></label>
-                <datalist id="endpoints"><?php foreach ($config['allowed_agent_endpoints'] ?? [] as $endpoint): ?><option value="<?= e($endpoint) ?>"><?php endforeach; ?></datalist>
+                <datalist id="endpoints">
+                    <?php foreach ($suggestedEndpoints as $endpoint): ?>
+                        <option value="<?= e($endpoint) ?>">
+                    <?php endforeach; ?>
+                </datalist>
             </div>
             <label>API-Token<input name="api_token" type="password" maxlength="2048" autocomplete="new-password" placeholder="<?= $agent['api_token'] !== '' ? 'Gespeichert – leer lassen zum Behalten' : 'Optional' ?>"></label>
             <?php if ($agent['api_token'] !== ''): ?>
@@ -285,6 +300,22 @@ function agentEditor(string $csrf, array $agent, array $config): void
             </div>
             <div class="actions"><button class="primary">Agent speichern</button><a href="./?view=settings#agents">Schließen</a></div>
         </form>
+        <dialog id="agent-models" class="model-dialog" aria-labelledby="agent-models-heading">
+            <div class="panel-header">
+                <h2 id="agent-models-heading">Verfügbare Modelle</h2>
+                <form method="dialog"><button type="submit" autofocus>Schließen</button></form>
+            </div>
+            <p data-model-status role="status"></p>
+            <table class="agent-table model-table" hidden>
+                <thead><tr><th scope="col">Modell-ID</th><th scope="col">Input</th><th scope="col">Output</th></tr></thead>
+                <tbody></tbody>
+            </table>
+            <p class="hint" data-model-prices hidden>USD je 1 Mio. Text-Tokens. „–“ bedeutet: kein Preis verfügbar.</p>
+            <p class="hint" data-openai-prices hidden>
+                OpenAI liefert keine Preise über die Modellliste. Angezeigt werden verfügbare Standard-Listenpreise
+                für kurze Kontexte (Stand: 13.12.2026). <a href="https://developers.openai.com/api/docs/pricing">Aktuelle OpenAI-Preise</a>
+            </p>
+        </dialog>
     </section>
     <?php
 }

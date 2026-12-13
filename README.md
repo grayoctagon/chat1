@@ -25,6 +25,8 @@ Benutzer verwalten ihre eigenen Agenten in den Kontoeinstellungen. Pro Agent hin
 
 In der Agententabelle kann man Agenten bearbeiten oder löschen. **Agent hinzufügen** legt sofort einen Entwurf (`is_draft`) an und öffnet die getrennte Eingabemaske. Unvollständige Angaben sind speicherbar. Ein Agent wird für neue Chats erst angeboten, wenn seine Angaben gültig sind und **Ist Entwurf** ausgeschaltet ist. Beim Löschen bleiben bestehende Chatverläufe erhalten.
 
+Das **ℹ️** neben **Modell** fragt die zum eingegebenen Endpunkt gehörende `/models`-Liste ab, ohne den Agenten zu speichern. Tokenpreise werden angezeigt, wenn der Anbieter sie mitliefert. Für die offizielle OpenAI-API sind Standard-Listenpreise ausgewählter Modelle hinterlegt und mit ihrem Stand gekennzeichnet; OpenAIs `/models` liefert selbst keine Preise.
+
 ### Owner, Freigaben und Gäste
 
 Jeder Chat gehört genau einem Plattformkonto (**Owner**) und liegt einmalig in `data/users/<owner-id>/chats/`. Jedes registrierte Konto kann zu seinen Chats einladen. Freigaben verweisen auf den bestehenden Chat; andere Benutzer bekommen keine Kopie. Auch ein reiner Agentenchat hat einen Owner mit Plattformkonto.
@@ -119,7 +121,7 @@ Für eine öffentlich erreichbare Installation das bekannte Startpasswort mögli
 
 ### Modell-Endpunkte
 
-Die Installation erlaubt nur vollständige, in `data/system.json` unter `allowed_agent_endpoints` hinterlegte Chat-Completions-URLs. Externe Endpunkte benötigen HTTPS; HTTP ist nur für Loopback-Adressen erlaubt. Weiterleitungen des Modellservers werden nicht verfolgt. API-Tokens stehen aktuell in den geschützten Benutzereinstellungen; sie werden nicht an den Browser zurückgegeben. Beim ersten Chat bleiben jüngere Nachrichten im Modellkontext (bis zu 30 Nachrichten, maximal 96 kB); der gespeicherte Verlauf bleibt vollständig. Version 1 liefert die Antwort nach Abschluss der Anfrage, ohne Streaming.
+Öffentliche HTTPS-Endpunkte lassen sich frei eingeben; verwende die vollständige Chat-Completions-URL des Anbieters. Beim Senden verbindet sich Chat1 mit einer geprüften öffentlichen IP-Adresse und prüft das TLS-Zertifikat gegen den Domainnamen. Lokale Loopback-Endpunkte sind nur als Ausnahmen unter `allowed_agent_endpoints` in `data/system.json` zugelassen und dürfen dort auch HTTP verwenden. Weiterleitungen des Modellservers werden nicht verfolgt. API-Tokens stehen aktuell in den geschützten Benutzereinstellungen; sie werden nicht an den Browser zurückgegeben. Beim ersten Chat bleiben jüngere Nachrichten im Modellkontext (bis zu 30 Nachrichten, maximal 96 kB); der gespeicherte Verlauf bleibt vollständig. Version 1 liefert die Antwort nach Abschluss der Anfrage, ohne Streaming.
 
 ## Was vor einem Produktiveinsatz anders gelöst werden sollte
 
