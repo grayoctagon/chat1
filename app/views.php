@@ -203,6 +203,7 @@ function conversation(string $csrf, array $chat, array $access, array $agents, a
             <?php foreach ($messages as $message): ?>
                 <article class="message <?= $message['role'] === 'user' ? 'message-user' : '' ?>">
                     <h2><?= e(chatMessageNickname($chat, $message)) ?></h2>
+                    <time datetime="<?= e($message['created_at']) ?>"><?= e($message['created_at']) ?></time>
                     <div><?= e($message['content']) ?></div>
                 </article>
             <?php endforeach; ?>

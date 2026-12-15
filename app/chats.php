@@ -267,17 +267,25 @@ function sendTurn(?array $account, string $owner, string $chatId, string $share,
         }
         if ($emit !== null) {
             $first = findAgent($agentList, $targets[0] ?? '');
-            $emit(['type' => 'start', 'nickname' => $first['nickname'] ?? '', 'message' => $retry ? null : $text]);
+            $emit(['type' => 'start', 'nickname' => $first['nickname'] ?? '', 'message' => $retry ? null : $text,
+                'created_at' => $message['created_at']]);
         }
         foreach ($targets as $position => $agentId) {
             $agent = findAgent($agentList, $agentId);
             $onDelta = null;
             if ($emit !== null) {
                 if ($position !== 0) {
-                    $emit(['type' => 'reply', 'nickname' => $agent['nickname']]);
+                    $emit(['type' => 'reply', 'nickname' => $agent['nickname'], 'previous_created_at' => $chat['updated_at']]);
                 }
                 $onDelta = static function (string $delta) use ($emit): void {
-                    $emit(['type' => 'delta', 'text' => $delta]);
+                    // The preview starts with the first token; the saved reply uses its completion time.
+                    static $firstChunk = true;
+                    $event = ['type' => 'delta', 'text' => $delta];
+                    if ($firstChunk) {
+                        $event['created_at'] = chatTime();
+                        $firstChunk = false;
+                    }
+                    $emit($event);
                 };
             }
             $answer = complete($agent, replyContext($chat, $access, $turn, $agentId), $config, $onDelta);

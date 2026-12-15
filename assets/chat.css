@@ -97,10 +97,12 @@ h3 { font-size: 1rem; }
     overscroll-behavior-y: contain;
     overflow-wrap: anywhere;
 }
-.message { margin-bottom: .8rem; padding: 1rem 1.15rem; border: 1px solid var(--line); background: #fff; }
+.message { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: baseline; gap: .35rem .5rem; margin-bottom: .8rem; padding: 1rem 1.15rem; border: 1px solid var(--line); background: #fff; }
 .message-user { background: #e9e9e9; }
-.message h2 { font-size: .88rem; margin-bottom: .35rem; }
-.message div { white-space: pre-wrap; overflow-wrap: anywhere; }
+.message h2 { font-size: .88rem; }
+.message time { opacity: 0; color: var(--muted); font-size: .75rem; font-variant-numeric: tabular-nums; text-align: right; user-select: text; }
+.conversation:not(.using-touch) .message:hover time, .message.is-tapped time { opacity: 1; }
+.message div { grid-column: 1 / -1; white-space: pre-wrap; overflow-wrap: anywhere; }
 .composer { border-top: 1px solid var(--line); margin-top: 1.4rem; padding-top: .9rem; }
 .composer button { justify-self: end; }
 .settings { padding-block: 1.8rem; }

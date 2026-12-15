@@ -223,7 +223,7 @@ try {
         }
         $messages = array_map(static fn(array $m): array => [
             'nickname' => chatMessageNickname($chat, $m),
-            'content' => $m['content'], 'role' => $m['role'],
+            'content' => $m['content'], 'role' => $m['role'], 'created_at' => $m['created_at'],
         ], $visible);
         jsonResponse(['version' => $version, 'title' => $title, 'messages' => $messages]);
     }

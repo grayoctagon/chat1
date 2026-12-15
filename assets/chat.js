@@ -17,15 +17,32 @@ async function* chatEvents(body) {
     }
 }
 
-function showChatMessage(timeline, nickname, content, userMessage = false) {
+function setMessageTime(time, utc) {
+    time.dateTime = utc;
+    const date = new Date(utc);
+    if (Number.isNaN(date.getTime())) {
+        time.textContent = utc;
+        return;
+    }
+    // Use the browser's offset at send time, not today's daylight saving offset.
+    const offset = -date.getTimezoneOffset();
+    const local = new Date(date.getTime() + offset * 60000).toISOString().slice(0, 19);
+    const two = value => String(value).padStart(2, '0');
+    const minutes = Math.abs(offset);
+    time.textContent = local + (offset < 0 ? '-' : '+') + two(Math.floor(minutes / 60)) + ':' + two(minutes % 60);
+}
+
+function showChatMessage(timeline, nickname, content, createdAt, userMessage = false) {
     const article = document.createElement('article');
     article.className = userMessage ? 'message message-user' : 'message';
     const title = document.createElement('h2');
     title.textContent = nickname;
+    const time = document.createElement('time');
+    setMessageTime(time, createdAt);
     const paragraph = document.createElement('div');
     const text = document.createTextNode(content);
     paragraph.append(text);
-    article.append(title, paragraph);
+    article.append(title, time, paragraph);
     timeline.append(article);
     return text;
 }
@@ -126,6 +143,45 @@ const timeline = conversation?.querySelector('[data-chat-messages]');
 const preview = conversation?.querySelector('[data-stream-preview]');
 const sendForm = conversation?.querySelector('form[data-send]');
 
+if (conversation) {
+    for (const time of timeline.querySelectorAll('time')) setMessageTime(time, time.dateTime);
+
+    // Touch browsers can keep :hover active even after tapping elsewhere.
+    document.addEventListener('pointerover', event => {
+        const touch = event.pointerType !== 'mouse';
+        if (touch === conversation.classList.contains('using-touch')) return;
+        conversation.classList.toggle('using-touch', touch);
+        conversation.querySelector('.is-tapped')?.classList.remove('is-tapped');
+    });
+    document.addEventListener('pointerup', event => {
+        if (event.pointerType === 'mouse') return;
+        conversation.querySelector('.is-tapped')?.classList.remove('is-tapped');
+        event.target.closest('.message')?.classList.add('is-tapped');
+    });
+}
+
+function syncChatMessages(messages) {
+    // Keep unchanged nodes so live updates don't clear a text selection or tap.
+    const existing = timeline.querySelectorAll('.message');
+    let index = 0;
+    while (index < existing.length && index < messages.length) {
+        const article = existing[index];
+        const message = messages[index];
+        if (article.querySelector('time').dateTime !== message.created_at ||
+            article.querySelector('h2').textContent !== message.nickname ||
+            article.querySelector('div').textContent !== message.content ||
+            article.classList.contains('message-user') !== (message.role === 'user')) break;
+        index++;
+    }
+    for (let i = index; i < existing.length; i++) existing[i].remove();
+    if (messages.length) timeline.querySelector('[data-empty-conversation]')?.remove();
+    const additions = document.createDocumentFragment();
+    for (const message of messages.slice(index)) {
+        showChatMessage(additions, message.nickname, message.content, message.created_at, message.role === 'user');
+    }
+    timeline.append(additions);
+}
+
 function nearChatEnd() {
     return conversation.scrollHeight - conversation.scrollTop - conversation.clientHeight <= 120;
 }
@@ -200,7 +256,7 @@ if (sendForm) {
                         nickname = event.nickname;
                         if (typeof event.message === 'string') {
                             conversation.querySelector('[data-empty-conversation]')?.remove();
-                            showChatMessage(timeline, conversation.dataset.chatUser, event.message, true);
+                            showChatMessage(timeline, conversation.dataset.chatUser, event.message, event.created_at, true);
                         }
                         if (nickname !== '') {
                             action.value = 'retry';
@@ -209,12 +265,16 @@ if (sendForm) {
                         }
                         scrollToChatEnd();
                     } else if (event.type === 'reply') {
-                        if (partial) timeline.append(partial.parentElement.closest('article'));
+                        if (partial) {
+                            const article = partial.parentElement.closest('article');
+                            setMessageTime(article.querySelector('time'), event.previous_created_at);
+                            timeline.append(article);
+                        }
                         nickname = event.nickname;
                         partial = null;
                     } else if (event.type === 'delta') {
                         const nearBottom = nearChatEnd();
-                        partial ??= showChatMessage(preview, nickname, '');
+                        partial ??= showChatMessage(preview, nickname, '', event.created_at);
                         partial.appendData(event.text);
                         if (nearBottom) scrollToChatEnd();
                     } else if (event.type === 'done') {
@@ -266,13 +326,7 @@ if (conversation?.dataset.chatUpdates) {
                     const data = await response.json();
                     if (!conversation.dataset.sending) {
                         const nearBottom = nearChatEnd();
-                        const messages = document.createDocumentFragment();
-                        for (const message of data.messages) {
-                            showChatMessage(messages, message.nickname, message.content, message.role === 'user');
-                        }
-                        if (data.messages.length !== 0 || !timeline.querySelector('[data-empty-conversation]')) {
-                            timeline.replaceChildren(messages);
-                        }
+                        syncChatMessages(data.messages);
                         setChatTitle(historyList?.querySelector('.history-link[aria-current]'), data.title);
                         version = data.version;
                         if (nearBottom && !accessDialog?.open) scrollToChatEnd();
