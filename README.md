@@ -15,7 +15,7 @@ Der Einstieg orientiert sich am vertrauten ChatGPT-Ablauf: Eine Person öffnet e
 
 ### Erster Umfang und Konten
 
-**Neuer Chat** startet weiterhin einen 1:1-Chat mit genau einem Agenten, der automatisch antwortet. Mit **Neuer Gruppenchat** beginnt man ohne Agent und fügt Teilnehmer nach Bedarf hinzu. Antworttext erscheint schon beim Generieren. Wird der Stream unterbrochen, bleibt der angezeigte Teil bis zum Neuladen sichtbar und ist als unvollständig markiert. Im Verlauf werden nur abgeschlossene Modellantworten gespeichert. **Antwort erneut versuchen** dupliziert weder die Nutzernachricht noch bereits abgeschlossene Antworten zur gleichen Nachricht.
+**Neuer Chat** fügt beim Anlegen den gewählten Agenten hinzu. **Neuer Chat ohne Agent** beginnt nur mit dem Owner. Beide verwenden dasselbe Chatformat; die Teilnehmer können später geändert werden. Antworttext erscheint schon beim Generieren. Wird der Stream unterbrochen, bleibt der angezeigte Teil bis zum Neuladen sichtbar und ist als unvollständig markiert. Im Verlauf werden nur abgeschlossene Modellantworten gespeichert. **Antwort erneut versuchen** dupliziert weder die Nutzernachricht noch bereits abgeschlossene Antworten zur gleichen Nachricht.
 
 Es gibt keine öffentliche Registrierung. Neue Konten werden zunächst manuell in `data/users.json` mit einem per `password_hash()` erzeugten Hash angelegt. In den Kontoeinstellungen kann jedes Konto seinen Benutzernamen und sein Passwort ändern. Der Benutzername gilt sowohl für die Anmeldung als auch als Nickname im Chat. Die Benutzer-ID und bestehende Chats bleiben beim Umbenennen erhalten.
 
@@ -31,15 +31,15 @@ Das **ℹ️** neben **Modell** fragt die zum eingegebenen Endpunkt gehörende `
 
 ### Owner, Freigaben und Gäste
 
-Jeder Chat gehört genau einem Plattformkonto (**Owner**) und liegt einmalig in `data/users/<owner-id>/chats/`. Über **Teilen 📤** öffnet der Owner den Dialog **Teilnehmer und Freigaben**. Dort kann er Plattformkonten per Benutzername hinzufügen oder entfernen, eigene KI-Agenten hinzufügen sowie Freigabelinks erstellen, erneut kopieren oder widerrufen. Eingeladene Plattformkonten finden den Chat in ihrer Seitenleiste. Ein Direktchat wird zur Gruppe, sobald der Owner weitere Schreibende oder Agenten hinzufügt. Ein Nur-Lesen-Link allein ändert den Chatmodus nicht. Freigaben verweisen auf den bestehenden Chat; es entstehen keine Kopien.
+Jeder Chat gehört genau einem Plattformkonto (**Owner**) und liegt einmalig in `data/users/<owner-id>/chats/`. Über **Teilen 📤** öffnet der Owner den Dialog **Teilnehmer und Freigaben**. Dort kann er Plattformkonten per Benutzername hinzufügen oder entfernen, eigene KI-Agenten hinzufügen sowie Freigabelinks erstellen, erneut kopieren oder widerrufen. Eingeladene Plattformkonten finden den Chat in ihrer Seitenleiste. Freigaben verweisen auf den bestehenden Chat; es entstehen keine Kopien.
 
 - **Nur lesen:** Der Owner erstellt einen Link mit einer teilbaren Freigabe-ID. Ohne Obergrenze erscheinen neue Nachrichten während des Lesens; mit Obergrenze zeigt der Link nur Nachrichten bis zum eingestellten Zeitpunkt.
 - **Lesen und schreiben:** Eingeladene Konten und Gäste sehen neue Nachrichten ohne Neuladen. Gäste ohne Konto treten mit einem wiederverwendbaren Token und dem vom Owner vergebenen Nickname bei. Der Token steht im URL-Fragment; zum erneuten Kopieren leitet die Anwendung ihn mit dem lokalen Schlüssel in `data/share-links.json` ab. Bereits verschickte ältere Links bleiben gültig. Beim Widerruf verlieren alle Links dieser Freigabe und bereits beigetretene Sitzungen den Zugang.
 - **Verlauf pro Einladung:** Der Owner legt fest, ob der bisherige Verlauf sichtbar ist. Optional gilt eine Untergrenze für sichtbare Nachrichten (`not before`); bei Nur-Lesen-Links ist zusätzlich eine Obergrenze (`not after`) möglich. Die Eingabe erfolgt in der konfigurierten Projektzeitzone. Die Grenzen betreffen Nachrichtenzeitpunkte, nicht die Gültigkeit des Links, und redigieren keine Zitate in freigegebenen Nachrichten. Chat- und Freigabe-ID allein gewähren keinen Zugriff.
 
-### Wann KI-Agenten in Gruppen antworten
+### Wann KI-Agenten antworten
 
-In Gruppen lösen nur einfache `@Nickname`-Erwähnungen in einer menschlichen Nachricht eine Agentenantwort aus. Bei mehreren Erwähnungen antworten die Agenten nacheinander. Der Modellkontext für die Anfrage enthält nur Nachrichten, die der auslösende Teilnehmer sehen darf. Automatische Folgeantworten zwischen Agenten, Hervorhebungen, Eingabevorschläge und ein Analysemodus mit **keine Antwort** bleiben spätere Funktionen.
+Ist genau ein KI-Agent der einzige schreibberechtigte Teilnehmer neben dem Owner, antwortet er automatisch. Die Regel ergibt sich bei jeder Nachricht aus den aktuellen Teilnehmern und Freigaben, nicht aus einem gespeicherten Chattyp. Nur-Lesen-Links zählen nicht; Gastlinks mit Schreibrecht zählen ab ihrer Erstellung bis zum Widerruf. In allen anderen Chats antworten KI-Agenten nur auf `@Nickname`. Bei mehreren Erwähnungen antworten sie nacheinander. Der Modellkontext enthält nur Nachrichten, die der auslösende Teilnehmer sehen darf. Automatische Folgeantworten zwischen Agenten, Hervorhebungen, Eingabevorschläge und ein Analysemodus mit **keine Antwort** bleiben spätere Funktionen.
 
 ## Projektstruktur
 

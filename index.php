@@ -136,7 +136,7 @@ try {
                 case 'create_chat':
                     redirect('?chat=' . createChat($user, $config));
                 case 'create_group':
-                    redirect('?chat=' . createChat($user, $config, true));
+                    redirect('?chat=' . createChat($user, $config, withAgent: false));
                 case 'add_member':
                 case 'add_chat_agent':
                 case 'remove_participant':

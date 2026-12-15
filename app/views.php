@@ -95,7 +95,7 @@ function chatPage(array $user, string $csrf, array $agents, array $list, ?array 
                 <?php endif; ?>
                 <form action="./" method="post">
                     <?php actionFields($csrf, 'create_group'); ?>
-                    <button>Neuer Gruppenchat</button>
+                    <button>Neuer Chat ohne Agent</button>
                 </form>
             </div>
             <nav class="history" aria-label="Chatverlauf">
@@ -151,10 +151,10 @@ function chatReferenceFields(array $chat, string $share = ''): void
 function conversation(string $csrf, array $chat, array $access, array $agents, array $config, ?string $error,
     string $share, ?string $newLink = null, ?string $accessTab = null): void
 {
-    $group = isGroupChat($chat);
-    $agent = findAgent($agents, chatAgentIds($chat)[0] ?? '');
+    $directAgent = directChatAgentId($chat);
+    $agent = $directAgent === null ? null : findAgent($agents, $directAgent);
     $mentions = [];
-    if ($group && $access['write']) {
+    if ($directAgent === null && $access['write']) {
         foreach (chatAgentIds($chat) as $agentId) {
             $candidate = findAgent($agents, $agentId);
             if ($candidate !== null && agentAvailableForNewChat($candidate, $config)) {
@@ -168,10 +168,7 @@ function conversation(string $csrf, array $chat, array $access, array $agents, a
     $updates = $url . '&view=chat_updates';
     ?>
     <header class="chat-header">
-        <div>
-            <h1><?= e(chatTitle($chat, $access)) ?></h1>
-            <p><?= e(!$access['write'] ? 'Nur lesen' : ($group ? 'Gruppenchat' : ($agent['nickname'] ?? 'Direktchat'))) ?></p>
-        </div>
+        <h1><?= e(chatTitle($chat, $access)) ?></h1>
         <?php if ($access['manage']): ?>
             <button type="button" class="share-trigger" data-share-open aria-haspopup="dialog" aria-controls="chat-access">Teilen 📤</button>
         <?php endif; ?>
@@ -198,7 +195,7 @@ function conversation(string $csrf, array $chat, array $access, array $agents, a
             <p class="feedback" data-stream-error role="alert" hidden></p>
             <?php if (!$access['write']): ?>
                 <p class="hint">Diese Freigabe erlaubt nur Lesen.</p>
-            <?php elseif (!$group && ($agent === null || agentProblems($agent, $config) !== [])): ?>
+            <?php elseif ($directAgent !== null && ($agent === null || agentProblems($agent, $config) !== [])): ?>
                 <p class="hint">Dieser Agent ist nicht einsatzbereit. Der Verlauf bleibt verfügbar.</p>
             <?php else: ?>
                 <?php if ($mentions !== []): ?>

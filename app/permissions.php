@@ -153,9 +153,10 @@ function changeChatAccess(array $account, string $id, string $action, array $con
             throw new Problem('Dieser Chat oder diese Freigabe ist nicht verfügbar.', 404);
         }
         $last = array_key_last($chat['messages']);
-        if (!isGroupChat($chat) && ($chat['messages'][$last]['role'] ?? '') === 'user'
+        $directAgent = directChatAgentId($chat);
+        if ($directAgent !== null && ($chat['messages'][$last]['role'] ?? '') === 'user'
             && !isset($chat['messages'][$last]['reply_agents'])) {
-            $chat['messages'][$last]['reply_agents'] = chatAgentIds($chat);
+            $chat['messages'][$last]['reply_agents'] = [$directAgent];
         }
         $link = null;
         if ($action === 'add_member') {
@@ -180,15 +181,11 @@ function changeChatAccess(array $account, string $id, string $action, array $con
         } elseif ($action === 'remove_participant') {
             $type = field('participant_type', 5);
             $participant = field('participant_id', 128);
-            $before = count($chat['participants']);
             $chat['participants'] = array_values(array_filter(
                 $chat['participants'],
                 static fn(array $entry): bool => $entry['type'] !== $type || $entry['id'] !== $participant
                     || ($type === 'user' && $participant === $account['id'])
             ));
-            if ($type === 'agent' && count($chat['participants']) !== $before) {
-                $chat['mode'] = 'group';
-            }
         } elseif ($action === 'create_share') {
             $kind = field('share_kind', 5);
             $nickname = trim(field('nickname', 60));
@@ -202,9 +199,6 @@ function changeChatAccess(array $account, string $id, string $action, array $con
             $token = shareLinkToken($chat, $share, shareLinkKey(true));
             $chat['shares'][$share] = ['kind' => $kind, 'nickname' => $nickname !== '' ? $nickname : 'Nur lesen',
                 'token_hash' => hash('sha256', $token), 'window' => historyWindow($config, $kind === 'read')];
-            if ($kind === 'guest') {
-                $chat['mode'] = 'group';
-            }
             $link = shareUrl($chat, $share, $token);
         } elseif ($action === 'revoke_share') {
             unset($chat['shares'][field('share_id', 32)]);
@@ -222,6 +216,5 @@ function addChatParticipant(array $chat, string $type, string $id, string $nickn
         }
     }
     $chat['participants'][] = ['type' => $type, 'id' => $id, 'nickname' => $nickname, 'window' => $window];
-    $chat['mode'] = 'group';
     return $chat;
 }

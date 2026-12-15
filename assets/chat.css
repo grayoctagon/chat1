@@ -60,10 +60,8 @@ h3 { font-size: 1rem; }
 .content.empty { padding-block: clamp(2rem, 13vh, 8rem); }
 .empty p { margin-top: .75rem; color: var(--muted); }
 .chat-header { display: flex; align-items: flex-start; justify-content: space-between; gap: .75rem; padding: 1.25rem clamp(1rem, 4vw, 2rem); border-bottom: 1px solid var(--line); background: #efefef; }
-.chat-header > div { min-width: 0; }
 .share-trigger { flex: none; }
-.chat-header h1 { font-size: 1.35rem; }
-.chat-header p { color: var(--muted); font-size: .88rem; margin-top: .25rem; }
+.chat-header h1 { min-width: 0; font-size: 1.35rem; }
 .conversation { padding-block: 1.5rem; }
 .message { margin-bottom: .8rem; padding: 1rem 1.15rem; border: 1px solid var(--line); background: #fff; }
 .message-user { background: #e9e9e9; }
