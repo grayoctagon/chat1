@@ -144,7 +144,7 @@ if (conversation?.dataset.chatUpdates) {
                         document.querySelector('.chat-header h1').textContent = data.title;
                         document.title = data.title + ' · Chat1';
                         version = data.version;
-                        if (nearBottom) conversation.lastElementChild.scrollIntoView({block: 'nearest'});
+                        if (nearBottom && !accessDialog?.open) conversation.lastElementChild.scrollIntoView({block: 'nearest'});
                     }
                 }
             } catch {
@@ -162,15 +162,109 @@ if (claimForm && /^[0-9a-f]{64}$/.test(shareToken ?? '')) {
     claimForm.elements.namedItem('token').value = shareToken;
     claimForm.requestSubmit();
 }
-const accessPanel = document.querySelector('#chat-access');
-if (accessPanel && window.location.hash === '#chat-access') accessPanel.open = true;
+const accessDialog = document.querySelector('#chat-access');
+const shareTrigger = document.querySelector('[data-share-open]');
+if (accessDialog && shareTrigger && typeof accessDialog.showModal === 'function') {
+    const tabs = Array.from(accessDialog.querySelectorAll('[role="tab"]'));
+    const copyStatus = accessDialog.querySelector('[data-share-copy-status]');
+    const copyFallback = accessDialog.querySelector('[data-share-copy-fallback]');
+
+    function selectShareTab(active) {
+        for (const tab of tabs) {
+            const selected = tab === active;
+            tab.setAttribute('aria-selected', String(selected));
+            tab.tabIndex = selected ? 0 : -1;
+            document.getElementById(tab.getAttribute('aria-controls')).hidden = !selected;
+        }
+    }
+
+    function openAccessDialog(tab = tabs[0]) {
+        selectShareTab(tab);
+        accessDialog.showModal();
+        tab.focus();
+    }
+
+    function isBackdropClick(event) {
+        if (event.target !== accessDialog) return false;
+        const {left, top, right, bottom} = accessDialog.getBoundingClientRect();
+        return event.clientX < left || event.clientX >= right || event.clientY < top || event.clientY >= bottom;
+    }
+
+    let pressStartedOnBackdrop = false;
+    shareTrigger.addEventListener('click', () => openAccessDialog());
+    accessDialog.addEventListener('close', () => shareTrigger.focus({preventScroll: true}));
+    accessDialog.addEventListener('pointerdown', (event) => {
+        pressStartedOnBackdrop = isBackdropClick(event);
+    });
+    accessDialog.addEventListener('click', (event) => {
+        if (pressStartedOnBackdrop && isBackdropClick(event)) accessDialog.close();
+        pressStartedOnBackdrop = false;
+    });
+    for (const tab of tabs) {
+        tab.addEventListener('click', () => selectShareTab(tab));
+        tab.addEventListener('keydown', (event) => {
+            const index = tabs.indexOf(tab);
+            const next = {
+                ArrowLeft: tabs[(index - 1 + tabs.length) % tabs.length],
+                ArrowRight: tabs[(index + 1) % tabs.length],
+                Home: tabs[0],
+                End: tabs[tabs.length - 1],
+            }[event.key];
+            if (next) {
+                event.preventDefault();
+                selectShareTab(next);
+                next.focus();
+            }
+        });
+    }
+
+    const linkForm = accessDialog.querySelector('[data-share-link-form]');
+    const shareKind = linkForm.elements.namedItem('share_kind');
+    const nickname = linkForm.elements.namedItem('nickname');
+    const cutoff = linkForm.elements.namedItem('not_after');
+    function updateShareFields() {
+        const isGuest = shareKind.value === 'guest';
+        nickname.required = isGuest;
+        cutoff.disabled = isGuest;
+        cutoff.closest('label').hidden = isGuest;
+    }
+    shareKind.addEventListener('change', updateShareFields);
+    updateShareFields();
+
+    for (const button of accessDialog.querySelectorAll('[data-copy-share]')) {
+        button.addEventListener('click', async () => {
+            const url = new URL(button.dataset.copyShare, window.location.href).href;
+            copyStatus.textContent = '';
+            copyFallback.hidden = true;
+            try {
+                await navigator.clipboard.writeText(url);
+                copyStatus.textContent = 'Freigabe-URL kopiert.';
+            } catch {
+                const input = copyFallback.querySelector('input');
+                input.value = url;
+                copyFallback.hidden = false;
+                input.focus();
+                input.select();
+                copyStatus.textContent = 'Direktes Kopieren nicht verfügbar. Der Link ist zum manuellen Kopieren markiert.';
+            }
+        });
+    }
+
+    if (accessDialog.hasAttribute('data-share-reopen') || window.location.hash === '#chat-access') {
+        const active = document.getElementById('share-tab-' + accessDialog.dataset.shareTab);
+        openAccessDialog(active ?? tabs[0]);
+        if (window.location.hash === '#chat-access') {
+            history.replaceState(history.state, '', window.location.pathname + window.location.search);
+        }
+    }
+}
 for (const form of document.querySelectorAll('form[data-confirm]')) {
     form.addEventListener('submit', (event) => {
         if (!window.confirm(form.dataset.confirm)) event.preventDefault();
     });
 }
 const lastMessage = document.querySelector('.message:last-of-type');
-if (lastMessage) lastMessage.scrollIntoView({block: 'nearest'});
+if (lastMessage && !accessDialog?.open) lastMessage.scrollIntoView({block: 'nearest'});
 
 const modelInfo = document.querySelector('[data-model-info]');
 const modelDialog = document.querySelector('#agent-models');

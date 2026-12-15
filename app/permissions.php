@@ -13,6 +13,36 @@ function shareSessionKey(array $chat, string $share): string
     return $chat['owner_id'] . ':' . $chat['id'] . ':' . $share;
 }
 
+function shareLinkKey(bool $create = false): ?string
+{
+    $path = CHAT1_DATA . '/share-links.json';
+    if (!is_file($path)) {
+        if (!$create) {
+            return null;
+        }
+        locked(CHAT1_DATA . '/share-links.lock', static function () use ($path): void {
+            if (!is_file($path)) {
+                writeJson($path, ['key' => bin2hex(random_bytes(32))]);
+            }
+        });
+    }
+    $key = readJson($path)['key'] ?? '';
+    if (!is_string($key) || !preg_match('/\A[0-9a-f]{64}\z/', $key)) {
+        throw new RuntimeException('Ungültiger Schlüssel für Freigabelinks.');
+    }
+    return $key;
+}
+
+function shareLinkToken(array $chat, string $share, string $key): string
+{
+    return hash_hmac('sha256', 'chat1/share-link/v1:' . shareSessionKey($chat, $share), $key);
+}
+
+function shareUrl(array $chat, string $share, string $token): string
+{
+    return chatUrl($chat['owner_id'], $chat['id'], $share) . '#token=' . $token;
+}
+
 function chatAccess(array $chat, ?array $account, string $share): array
 {
     if ($share !== '') {
@@ -100,9 +130,15 @@ function claimChatShare(string $owner, string $id, string $share, string $token)
 {
     $chat = readJson(chatPath($owner, $id));
     $grant = $chat['shares'][$share] ?? null;
-    if ($grant === null || !preg_match('/\A[0-9a-f]{64}\z/', $token)
-        || !hash_equals($grant['token_hash'], hash('sha256', $token))) {
+    if ($grant === null || !preg_match('/\A[0-9a-f]{64}\z/', $token)) {
         throw new Problem('Dieser Chat oder diese Freigabe ist nicht verfügbar.', 404);
+    }
+    if (!hash_equals($grant['token_hash'], hash('sha256', $token))) {
+        // Legacy grants keep accepting their original token and can also be copied again.
+        $key = shareLinkKey();
+        if ($key === null || !hash_equals(shareLinkToken($chat, $share, $key), $token)) {
+            throw new Problem('Dieser Chat oder diese Freigabe ist nicht verfügbar.', 404);
+        }
     }
     session_regenerate_id(true);
     $_SESSION['chat_shares'][shareSessionKey($chat, $share)] = $grant['token_hash'];
@@ -155,20 +191,21 @@ function changeChatAccess(array $account, string $id, string $action, array $con
             }
         } elseif ($action === 'create_share') {
             $kind = field('share_kind', 5);
-            $nickname = $kind === 'guest' ? trim(field('nickname', 60)) : 'Nur lesen';
-            if (!in_array($kind, ['guest', 'read'], true) || $nickname === '' || preg_match('/[\x00-\x1f\x7f]/', $nickname)) {
+            $nickname = trim(field('nickname', 60));
+            if (!in_array($kind, ['guest', 'read'], true) || ($kind === 'guest' && $nickname === '')
+                || preg_match('/[\x00-\x1f\x7f]/', $nickname)) {
                 throw new Problem('Bitte Freigabetyp und gegebenenfalls Gast-Nickname angeben.', 422);
             }
             do {
                 $share = bin2hex(random_bytes(16));
             } while (isset($chat['shares'][$share]));
-            $token = bin2hex(random_bytes(32));
-            $chat['shares'][$share] = ['kind' => $kind, 'nickname' => $nickname,
+            $token = shareLinkToken($chat, $share, shareLinkKey(true));
+            $chat['shares'][$share] = ['kind' => $kind, 'nickname' => $nickname !== '' ? $nickname : 'Nur lesen',
                 'token_hash' => hash('sha256', $token), 'window' => historyWindow($config, $kind === 'read')];
             if ($kind === 'guest') {
                 $chat['mode'] = 'group';
             }
-            $link = chatUrl($account['id'], $id, $share) . '#token=' . $token;
+            $link = shareUrl($chat, $share, $token);
         } elseif ($action === 'revoke_share') {
             unset($chat['shares'][field('share_id', 32)]);
         }

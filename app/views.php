@@ -7,6 +7,12 @@ function e(string $text): string
     return htmlspecialchars($text, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
 }
 
+function assetUrl(string $file): string
+{
+    $version = hash_file('sha256', __DIR__ . '/../assets/' . $file);
+    return './assets/' . $file . ($version === false ? '' : '?v=' . substr($version, 0, 16));
+}
+
 function pageHeader(string $title): void
 {
     ?>
@@ -16,8 +22,8 @@ function pageHeader(string $title): void
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title><?= e($title) ?> · Chat1</title>
-    <link rel="stylesheet" href="./assets/chat.css?v=2">
-    <script defer src="./assets/chat.js?v=4"></script>
+    <link rel="stylesheet" href="<?= e(assetUrl('chat.css')) ?>">
+    <script defer src="<?= e(assetUrl('chat.js')) ?>"></script>
 </head>
 <body>
     <?php
@@ -65,7 +71,7 @@ function loginPage(string $csrf, ?string $error): void
 }
 
 function chatPage(array $user, string $csrf, array $agents, array $list, ?array $chat, bool $settings,
-    ?array $edit, array $config, ?string $error, ?string $notice, ?array $access, ?string $newLink): void
+    ?array $edit, array $config, ?string $error, ?string $notice, ?array $access, ?string $newLink, ?string $accessTab): void
 {
     $availableAgents = array_filter($agents, static fn(array $agent): bool => agentAvailableForNewChat($agent, $config));
     pageHeader($settings ? 'Einstellungen' : ($chat === null ? 'Chats' : chatTitle($chat, $access)));
@@ -119,7 +125,7 @@ function chatPage(array $user, string $csrf, array $agents, array $list, ?array 
                     <?php settingsContent($user, $csrf, $agents, $edit, $config); ?>
                 </div>
             <?php elseif ($chat !== null): ?>
-                <?php conversation($csrf, $chat, $access, $chat['owner_id'] === $user['id'] ? $agents : agents($chat['owner_id']), $config, $error, '', $newLink); ?>
+                <?php conversation($csrf, $chat, $access, $chat['owner_id'] === $user['id'] ? $agents : agents($chat['owner_id']), $config, $error, '', $newLink, $accessTab); ?>
             <?php else: ?>
                 <div class="content empty">
                     <?php feedback($error); ?>
@@ -143,7 +149,7 @@ function chatReferenceFields(array $chat, string $share = ''): void
 }
 
 function conversation(string $csrf, array $chat, array $access, array $agents, array $config, ?string $error,
-    string $share, ?string $newLink = null): void
+    string $share, ?string $newLink = null, ?string $accessTab = null): void
 {
     $group = isGroupChat($chat);
     $agent = findAgent($agents, chatAgentIds($chat)[0] ?? '');
@@ -162,14 +168,19 @@ function conversation(string $csrf, array $chat, array $access, array $agents, a
     $updates = $url . '&view=chat_updates';
     ?>
     <header class="chat-header">
-        <h1><?= e(chatTitle($chat, $access)) ?></h1>
-        <p><?= e(!$access['write'] ? 'Nur lesen' : ($group ? 'Gruppenchat' : ($agent['nickname'] ?? 'Direktchat'))) ?></p>
+        <div>
+            <h1><?= e(chatTitle($chat, $access)) ?></h1>
+            <p><?= e(!$access['write'] ? 'Nur lesen' : ($group ? 'Gruppenchat' : ($agent['nickname'] ?? 'Direktchat'))) ?></p>
+        </div>
+        <?php if ($access['manage']): ?>
+            <button type="button" class="share-trigger" data-share-open aria-haspopup="dialog" aria-controls="chat-access">Teilen 📤</button>
+        <?php endif; ?>
     </header>
+    <?php if ($access['manage']): ?>
+        <?php chatAccessDialog($csrf, $chat, $agents, $config, $newLink, $accessTab, $accessTab !== null ? $error : null); ?>
+    <?php endif; ?>
     <div class="content conversation" data-chat-user="<?= e($access['nickname']) ?>"
         data-chat-url="<?= e($url) ?>" data-chat-updates="<?= e($updates) ?>">
-        <?php if ($access['manage']): ?>
-            <?php chatAccessPanel($csrf, $chat, $agents, $config, $newLink, $error !== null); ?>
-        <?php endif; ?>
         <div data-chat-messages>
             <?php if ($messages === []): ?>
                 <p class="hint" data-empty-conversation>Keine sichtbaren Nachrichten.</p>
@@ -183,7 +194,7 @@ function conversation(string $csrf, array $chat, array $access, array $agents, a
         </div>
         <div data-stream-preview></div>
         <div class="composer">
-            <?php feedback($error); ?>
+            <?php if ($accessTab === null): ?><?php feedback($error); ?><?php endif; ?>
             <p class="feedback" data-stream-error role="alert" hidden></p>
             <?php if (!$access['write']): ?>
                 <p class="hint">Diese Freigabe erlaubt nur Lesen.</p>
@@ -242,95 +253,144 @@ function historyFields(bool $withEnd = false): void
     <?php endif;
 }
 
-function chatAccessPanel(string $csrf, array $chat, array $agents, array $config, ?string $newLink, bool $show): void
+function chatAccessDialog(string $csrf, array $chat, array $agents, array $config, ?string $newLink,
+    ?string $activeTab, ?string $error): void
 {
     $available = array_filter($agents, static fn(array $agent): bool =>
         agentAvailableForNewChat($agent, $config) && !in_array($agent['id'], chatAgentIds($chat), true));
     $timezone = new DateTimeZone($config['timezone'] ?? 'Europe/Vienna');
+    $tabs = ['existing' => 'Bestehende Freigaben', 'account' => 'Konto hinzufügen',
+        'link' => 'Freigabelink erstellen', 'agent' => 'KI-Agent hinzufügen'];
     ?>
-    <details class="panel chat-access" id="chat-access"<?= $show || $newLink !== null ? ' open' : '' ?>>
-        <summary>Teilnehmer und Freigaben</summary>
-        <?php if ($newLink !== null): ?>
-            <p class="feedback">Link erstellt: <a data-new-share href="./<?= e($newLink) ?>">Freigabelink</a>.
-                Kopiere ihn jetzt; der Token wird nicht erneut angezeigt.</p>
-        <?php endif; ?>
-        <ul class="chat-participants">
-            <?php foreach ($chat['participants'] as $participant): ?>
-                <?php $isOwner = $participant['type'] === 'user' && $participant['id'] === $chat['owner_id']; ?>
-                <li>
-                    <span><?= e($participant['nickname'] ?? 'Owner') ?>
-                        (<?= $isOwner ? 'Owner' : ($participant['type'] === 'agent' ? 'KI' : 'Lesen und schreiben') ?>)
-                        <?= e(historyRangeLabel($participant['window'] ?? [], $timezone)) ?></span>
-                    <?php if (!$isOwner): ?>
-                        <form action="./" method="post">
-                            <?php actionFields($csrf, 'remove_participant'); ?>
-                            <?php chatReferenceFields($chat); ?>
-                            <input type="hidden" name="participant_type" value="<?= e($participant['type']) ?>">
-                            <input type="hidden" name="participant_id" value="<?= e($participant['id']) ?>">
-                            <button>Entfernen</button>
-                        </form>
-                    <?php endif; ?>
-                </li>
+    <dialog class="share-dialog" id="chat-access" aria-labelledby="share-dialog-title"
+        data-share-tab="<?= e($activeTab ?? 'existing') ?>"<?= $activeTab !== null || $newLink !== null ? ' data-share-reopen' : '' ?>>
+        <div class="panel-header">
+            <h2 id="share-dialog-title">Teilnehmer und Freigaben</h2>
+            <form method="dialog"><button>Schließen</button></form>
+        </div>
+        <div class="share-tabs" role="tablist" aria-label="Freigabeeinstellungen">
+            <?php foreach ($tabs as $id => $label): ?>
+                <button type="button" role="tab" id="share-tab-<?= e($id) ?>" aria-controls="share-panel-<?= e($id) ?>"
+                    aria-selected="<?= $id === 'existing' ? 'true' : 'false' ?>"
+                    tabindex="<?= $id === 'existing' ? '0' : '-1' ?>"><?= e($label) ?></button>
             <?php endforeach; ?>
-            <?php foreach ($chat['shares'] ?? [] as $id => $grant): ?>
-                <li>
-                    <span><?= e($grant['nickname']) ?><?= $grant['kind'] === 'guest' ? ' (Gast, lesen und schreiben)' : ' (Link)' ?>
-                        <?= e(historyRangeLabel($grant['window'], $timezone)) ?></span>
-                    <form action="./" method="post">
-                        <?php actionFields($csrf, 'revoke_share'); ?>
-                        <?php chatReferenceFields($chat, $id); ?>
-                        <button>Widerrufen</button>
-                    </form>
-                </li>
-            <?php endforeach; ?>
-        </ul>
-        <p class="hint">Zeitangaben für den Verlauf: <?= e($timezone->getName()) ?></p>
-        <div class="field-grid">
-            <form action="./" method="post" class="stack">
+        </div>
+        <?php feedback($error); ?>
+        <section id="share-panel-existing" role="tabpanel" aria-labelledby="share-tab-existing" tabindex="0">
+            <?php if ($newLink !== null): ?>
+                <p class="feedback">Link erstellt: <a data-new-share href="./<?= e($newLink) ?>">Freigabelink</a></p>
+            <?php endif; ?>
+            <?php chatAccessTable($csrf, $chat, $timezone); ?>
+            <p class="hint share-timezone">Zeitangaben: <?= e($timezone->getName()) ?></p>
+            <p class="hint" data-share-copy-status role="status"></p>
+            <label data-share-copy-fallback hidden>Freigabe-URL<input type="url" readonly></label>
+        </section>
+        <section id="share-panel-account" role="tabpanel" aria-labelledby="share-tab-account" hidden>
+            <form action="./" method="post" class="stack share-form">
                 <?php actionFields($csrf, 'add_member'); ?>
                 <?php chatReferenceFields($chat); ?>
-                <h3>Plattformkonto einladen</h3>
                 <label>Benutzername<input required name="username" maxlength="128"></label>
                 <?php historyFields(); ?>
-                <button>Konto hinzufügen</button>
+                <p class="hint">Zeitangaben: <?= e($timezone->getName()) ?></p>
+                <button class="primary">Konto hinzufügen</button>
             </form>
-            <form action="./" method="post" class="stack">
+        </section>
+        <section id="share-panel-link" role="tabpanel" aria-labelledby="share-tab-link" hidden>
+            <form action="./" method="post" class="stack share-form" data-share-link-form>
                 <?php actionFields($csrf, 'create_share'); ?>
                 <?php chatReferenceFields($chat); ?>
-                <h3>Freigabelink erstellen</h3>
                 <label>Zugriff<select name="share_kind"><option value="read">Nur lesen</option>
                     <option value="guest">Gast: lesen und schreiben</option></select></label>
-                <label>Nickname für Gäste<input name="nickname" maxlength="60"></label>
+                <label>Nickname (für Nur-Lesen-Links optional)<input name="nickname" maxlength="60"></label>
                 <?php historyFields(true); ?>
-                <button>Link erstellen</button>
+                <p class="hint">Zeitangaben: <?= e($timezone->getName()) ?></p>
+                <button class="primary">Link erstellen</button>
             </form>
-        </div>
-        <?php if ($available !== []): ?>
-            <form action="./" method="post" class="stack">
-                <?php actionFields($csrf, 'add_chat_agent'); ?>
-                <?php chatReferenceFields($chat); ?>
-                <label>KI-Agent hinzufügen<select name="participant_id">
-                    <?php foreach ($available as $agent): ?>
-                        <option value="<?= e($agent['id']) ?>"><?= e($agent['nickname']) ?></option>
-                    <?php endforeach; ?>
-                </select></label>
-                <button>Agent hinzufügen</button>
-            </form>
-        <?php endif; ?>
-    </details>
+        </section>
+        <section id="share-panel-agent" role="tabpanel" aria-labelledby="share-tab-agent" tabindex="0" hidden>
+            <?php if ($available === []): ?>
+                <p class="hint">Keine weiteren einsatzbereiten KI-Agenten verfügbar.</p>
+            <?php else: ?>
+                <form action="./" method="post" class="stack share-form">
+                    <?php actionFields($csrf, 'add_chat_agent'); ?>
+                    <?php chatReferenceFields($chat); ?>
+                    <label>KI-Agent<select name="participant_id">
+                        <?php foreach ($available as $agent): ?>
+                            <option value="<?= e($agent['id']) ?>"><?= e($agent['nickname']) ?></option>
+                        <?php endforeach; ?>
+                    </select></label>
+                    <button class="primary">KI-Agent hinzufügen</button>
+                </form>
+            <?php endif; ?>
+        </section>
+    </dialog>
     <?php
 }
 
-function historyRangeLabel(array $window, DateTimeZone $timezone): string
+function chatAccessTable(string $csrf, array $chat, DateTimeZone $timezone): void
 {
-    $range = [];
-    foreach (['not_before' => 'ab', 'not_after' => 'bis'] as $key => $label) {
-        if (isset($window[$key])) {
-            $at = new DateTimeImmutable($window[$key]);
-            $range[] = $label . ' ' . $at->setTimezone($timezone)->format('d.m.Y H:i');
-        }
-    }
-    return implode(' ', $range);
+    $shares = $chat['shares'] ?? [];
+    $key = $shares !== [] ? shareLinkKey(true) : null;
+    ?>
+    <div class="share-table-wrap" tabindex="0" role="region" aria-label="Bestehende Freigaben">
+        <table class="share-table">
+            <thead><tr>
+                <th scope="col">Nickname</th><th scope="col">Typ</th><th scope="col">Berechtigung</th>
+                <th scope="col">Verlauf ab</th><th scope="col">Verlauf bis</th><th scope="col">Aktionen</th>
+            </tr></thead>
+            <tbody>
+                <?php foreach ($chat['participants'] as $participant): ?>
+                    <?php
+                    $isAgent = $participant['type'] === 'agent';
+                    $isOwner = !$isAgent && $participant['id'] === $chat['owner_id'];
+                    ?>
+                    <tr>
+                        <th scope="row"><?= e($participant['nickname'] ?? 'Owner') ?></th>
+                        <td><?= $isAgent ? 'KI-Agent' : 'Plattformkonto' ?></td>
+                        <td><?= $isOwner ? 'Owner' : ($isAgent ? 'Antworten' : 'Lesen und schreiben') ?></td>
+                        <td><?= e(historyLimitLabel($participant['window']['not_before'] ?? null, $timezone)) ?></td>
+                        <td><?= e(historyLimitLabel($participant['window']['not_after'] ?? null, $timezone)) ?></td>
+                        <td>
+                            <?php if (!$isOwner): ?>
+                                <form action="./" method="post">
+                                    <?php actionFields($csrf, 'remove_participant'); ?>
+                                    <?php chatReferenceFields($chat); ?>
+                                    <input type="hidden" name="participant_type" value="<?= e($participant['type']) ?>">
+                                    <input type="hidden" name="participant_id" value="<?= e($participant['id']) ?>">
+                                    <button>Entfernen</button>
+                                </form>
+                            <?php endif; ?>
+                        </td>
+                    </tr>
+                <?php endforeach; ?>
+                <?php foreach ($shares as $id => $grant): ?>
+                    <?php $guest = $grant['kind'] === 'guest'; ?>
+                    <tr>
+                        <th scope="row"><?= e($grant['nickname']) ?></th>
+                        <td><?= $guest ? 'Gastlink' : 'Nur-Lesen-Link' ?></td>
+                        <td><?= $guest ? 'Lesen und schreiben' : 'Nur lesen' ?></td>
+                        <td><?= e(historyLimitLabel($grant['window']['not_before'] ?? null, $timezone)) ?></td>
+                        <td><?= e(historyLimitLabel($grant['window']['not_after'] ?? null, $timezone)) ?></td>
+                        <td><div class="share-row-actions">
+                            <button type="button" class="share-copy" title="Freigabe URL kopieren" aria-label="Freigabe URL kopieren"
+                                data-copy-share="./<?= e(shareUrl($chat, $id, shareLinkToken($chat, $id, $key))) ?>">📋</button>
+                            <form action="./" method="post">
+                                <?php actionFields($csrf, 'revoke_share'); ?>
+                                <?php chatReferenceFields($chat, $id); ?>
+                                <button>Widerrufen</button>
+                            </form>
+                        </div></td>
+                    </tr>
+                <?php endforeach; ?>
+            </tbody>
+        </table>
+    </div>
+    <?php
+}
+
+function historyLimitLabel(?string $value, DateTimeZone $timezone): string
+{
+    return $value === null ? 'Offen' : (new DateTimeImmutable($value))->setTimezone($timezone)->format('d.m.Y H:i');
 }
 
 function settingsContent(array $user, string $csrf, array $agents, ?array $edit, array $config): void

@@ -81,6 +81,7 @@ try {
     $share = is_string($_GET['share'] ?? null) ? $_GET['share'] : '';
     $notice = null;
     $error = null;
+    $accessTab = null;
     try {
         if ($method === 'POST') {
             if ((int) ($_SERVER['CONTENT_LENGTH'] ?? 0) > 65536) {
@@ -135,7 +136,7 @@ try {
                 case 'create_chat':
                     redirect('?chat=' . createChat($user, $config));
                 case 'create_group':
-                    redirect('?chat=' . createChat($user, $config, true) . '#chat-access');
+                    redirect('?chat=' . createChat($user, $config, true));
                 case 'add_member':
                 case 'add_chat_agent':
                 case 'remove_participant':
@@ -143,6 +144,10 @@ try {
                 case 'revoke_share':
                     $owner = $user['id'];
                     $chatId = field('chat_id', 32);
+                    $accessTab = match ($action) {
+                        'add_member' => 'account', 'create_share' => 'link', 'add_chat_agent' => 'agent',
+                        default => 'existing',
+                    };
                     $link = changeChatAccess($user, $chatId, $action, $config);
                     if ($link !== null) {
                         $_SESSION['new_chat_share'] = ['owner' => $owner, 'chat' => $chatId, 'link' => $link];
@@ -238,7 +243,7 @@ try {
     $ownedAgents = agents($user['id']);
     $edit = is_string($_GET['agent'] ?? null) ? findAgent($ownedAgents, $_GET['agent']) : null;
     chatPage($user, $csrf, $ownedAgents, listChats($user), $chat, $settings, $edit,
-        $config, $error, $notice, $access, $newLink);
+        $config, $error, $notice, $access, $newLink, $accessTab);
 } catch (Throwable $failure) {
     error_log('Chat1 request failed: ' . get_class($failure) . ' at ' . basename($failure->getFile()) . ':' . $failure->getLine());
     http_response_code(500);

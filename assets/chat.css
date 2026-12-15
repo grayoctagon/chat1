@@ -59,7 +59,9 @@ h3 { font-size: 1rem; }
 .content { width: min(100% - 3rem, 53rem); margin-inline: auto; }
 .content.empty { padding-block: clamp(2rem, 13vh, 8rem); }
 .empty p { margin-top: .75rem; color: var(--muted); }
-.chat-header { padding: 1.25rem clamp(1rem, 4vw, 2rem); border-bottom: 1px solid var(--line); background: #efefef; }
+.chat-header { display: flex; align-items: flex-start; justify-content: space-between; gap: .75rem; padding: 1.25rem clamp(1rem, 4vw, 2rem); border-bottom: 1px solid var(--line); background: #efefef; }
+.chat-header > div { min-width: 0; }
+.share-trigger { flex: none; }
 .chat-header h1 { font-size: 1.35rem; }
 .chat-header p { color: var(--muted); font-size: .88rem; margin-top: .25rem; }
 .conversation { padding-block: 1.5rem; }
@@ -84,12 +86,22 @@ h3 { font-size: 1rem; }
 .agent-table td:nth-child(3) { white-space: nowrap; }
 .agent-actions { display: flex; flex-wrap: wrap; align-items: center; gap: .2rem .8rem; }
 .agent-editor { background: #fff; }
-.chat-access { margin: 0 0 1rem; }
-.chat-access > summary { cursor: pointer; font-weight: 650; }
-.chat-participants { margin: .75rem 0 1rem; padding: 0; list-style: none; }
-.chat-participants li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .45rem; padding: .35rem 0; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
-.chat-participants button { padding: .25rem .55rem; }
-.chat-access > form { margin-top: 1rem; }
+.share-dialog { position: fixed; inset: 0; margin: auto; width: min(calc(100% - 2rem), 52rem); max-height: 88vh; max-height: 88dvh; padding: clamp(.85rem, 3vw, 1.5rem); overflow: auto; border: 1px solid #929292; background: var(--paper); color: inherit; box-shadow: 0 .75rem 2rem #0003; }
+.share-dialog::backdrop { background: rgb(0 0 0 / 30%); }
+.share-dialog .panel-header { flex-wrap: nowrap; }
+.share-tabs { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: .25rem; margin-bottom: 1rem; }
+.share-tabs button { padding: .55rem .35rem; font-size: .9rem; }
+.share-tabs [aria-selected="true"] { background: #292929; color: #fafafa; border-color: #292929; }
+.share-table-wrap { overflow-x: auto; }
+.share-table { width: 100%; min-width: 42rem; border-collapse: collapse; text-align: left; font-size: .9rem; }
+.share-table th, .share-table td { padding: .55rem .45rem; border-bottom: 1px solid var(--line); }
+.share-table thead th { background: #e2e2e2; white-space: nowrap; }
+.share-table tbody th { overflow-wrap: anywhere; }
+.share-row-actions { display: flex; align-items: center; gap: .35rem; }
+.share-table button { padding: .25rem .45rem; }
+.share-copy { line-height: 1.5; }
+.share-timezone, [data-share-copy-status]:not(:empty) { margin-top: .5rem; }
+.share-form { max-width: 30rem; }
 .agent-problems { margin: 0; padding-left: 1.25rem; }
 .model-field-label { display: flex; align-items: baseline; gap: .35rem; }
 .model-field input { margin-top: .35rem; }
@@ -111,4 +123,7 @@ h3 { font-size: 1rem; }
     .field-grid { grid-template-columns: 1fr; }
     .agent-table { font-size: .875rem; }
     .agent-table th, .agent-table td { padding: .4rem; }
+    .share-tabs { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .share-table tr > th:first-child { position: sticky; left: 0; z-index: 1; background: var(--paper); box-shadow: 1px 0 var(--line); }
+    .share-table thead th:first-child { background: #e2e2e2; }
 }
