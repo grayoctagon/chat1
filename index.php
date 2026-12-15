@@ -13,6 +13,7 @@ header("Content-Security-Policy: default-src 'self'; object-src 'none'; base-uri
 require __DIR__ . '/app/storage.php';
 require __DIR__ . '/app/auth.php';
 require __DIR__ . '/app/agents.php';
+require __DIR__ . '/app/permissions.php';
 require __DIR__ . '/app/chats.php';
 require __DIR__ . '/app/views.php';
 
@@ -31,7 +32,7 @@ function jsonResponse(array $data, int $status = 200): never
     exit;
 }
 
-function streamChatTurn(array $user, string $chatId, bool $retry, array $config): never
+function streamChatTurn(?array $user, string $owner, string $chatId, string $share, bool $retry, array $config): never
 {
     header('Content-Type: text/event-stream; charset=UTF-8');
     header('Cache-Control: no-store, no-transform');
@@ -48,7 +49,7 @@ function streamChatTurn(array $user, string $chatId, bool $retry, array $config)
         flush();
     };
     try {
-        sendTurn($user, $chatId, $retry, $config, $emit);
+        sendTurn($user, $owner, $chatId, $share, $retry, $config, $emit);
         $emit(['type' => 'done']);
     } catch (Problem $failure) {
         $emit(['type' => 'error', 'message' => $failure->getMessage()]);
@@ -74,7 +75,10 @@ try {
     $chatStream = $method === 'POST' && ($_SERVER['HTTP_ACCEPT'] ?? '') === 'text/event-stream'
         && in_array($_POST['action'] ?? null, ['send', 'retry'], true);
     $settings = ($_GET['view'] ?? null) === 'settings';
+    $updates = ($_GET['view'] ?? null) === 'chat_updates';
     $chatId = is_string($_GET['chat'] ?? null) ? $_GET['chat'] : '';
+    $owner = is_string($_GET['owner'] ?? null) ? $_GET['owner'] : ($user['id'] ?? '');
+    $share = is_string($_GET['share'] ?? null) ? $_GET['share'] : '';
     $notice = null;
     $error = null;
     try {
@@ -90,7 +94,14 @@ try {
                 login();
                 redirect();
             }
-            if ($user === null) {
+            if ($action === 'claim_share') {
+                $owner = field('chat_owner', 128);
+                $chatId = field('chat_id', 32);
+                $share = field('share_id', 32);
+                claimChatShare($owner, $chatId, $share, field('token', 64));
+                redirect(chatUrl($owner, $chatId, $share));
+            }
+            if ($user === null && !in_array($action, ['send', 'retry'], true)) {
                 throw new Problem('Bitte melde dich zuerst an.', 401);
             }
             switch ($action) {
@@ -123,15 +134,35 @@ try {
                     jsonResponse(discoverAgentModels($user['id'], $config));
                 case 'create_chat':
                     redirect('?chat=' . createChat($user, $config));
+                case 'create_group':
+                    redirect('?chat=' . createChat($user, $config, true) . '#chat-access');
+                case 'add_member':
+                case 'add_chat_agent':
+                case 'remove_participant':
+                case 'create_share':
+                case 'revoke_share':
+                    $owner = $user['id'];
+                    $chatId = field('chat_id', 32);
+                    $link = changeChatAccess($user, $chatId, $action, $config);
+                    if ($link !== null) {
+                        $_SESSION['new_chat_share'] = ['owner' => $owner, 'chat' => $chatId, 'link' => $link];
+                    }
+                    redirect(chatUrl($owner, $chatId) . '#chat-access');
                 case 'send':
                 case 'retry':
                     $chatId = field('chat_id', 32);
+                    $owner = field('chat_owner', 128) ?: ($user['id'] ?? '');
+                    $share = field('share_id', 32);
+                    $access = chatAccess(readJson(chatPath($owner, $chatId)), $user, $share);
+                    if (!$access['write']) {
+                        throw new Problem('Diese Freigabe erlaubt nur Lesen.', 403);
+                    }
                     session_write_close();
                     if ($chatStream) {
-                        streamChatTurn($user, $chatId, $action === 'retry', $config);
+                        streamChatTurn($user, $owner, $chatId, $share, $action === 'retry', $config);
                     }
-                    sendTurn($user, $chatId, $action === 'retry', $config);
-                    redirect('?chat=' . $chatId);
+                    sendTurn($user, $owner, $chatId, $share, $action === 'retry', $config);
+                    redirect(chatUrl($owner, $chatId, $share));
                 default:
                     throw new Problem('Unbekannte Aktion.', 400);
             }
@@ -152,26 +183,62 @@ try {
         http_response_code($failure->getCode());
         $error = $failure->getMessage();
     }
+    $chat = null;
+    $access = null;
+    $claimPending = $share !== '' && !isset($_SESSION['chat_shares'][$owner . ':' . $chatId . ':' . $share]);
+    if (!$settings && ($chatId !== '' || $updates) && (!$claimPending || $updates) && ($user !== null || $share !== '' || $updates)) {
+        try {
+            $candidate = readJson(chatPath($owner, $chatId));
+            $access = chatAccess($candidate, $user, $share);
+            $chat = $candidate;
+        } catch (Problem $failure) {
+            if ($updates) {
+                jsonResponse(['error' => $failure->getMessage()], $failure->getCode());
+            }
+            http_response_code($failure->getCode());
+            $error ??= $failure->getMessage();
+        }
+    }
+    if ($updates) {
+        if ($chat === null) {
+            jsonResponse(['error' => 'Dieser Chat ist nicht verfügbar.'], 404);
+        }
+        session_write_close();
+        $visible = visibleChatMessages($chat, $access);
+        $title = chatTitle($chat, $access);
+        $version = hash('sha256', json_encode([$title, array_column($visible, 'id')], JSON_THROW_ON_ERROR));
+        if (($_GET['version'] ?? null) === $version) {
+            http_response_code(204);
+            exit;
+        }
+        $messages = array_map(static fn(array $m): array => [
+            'nickname' => chatMessageNickname($chat, $m),
+            'content' => $m['content'], 'role' => $m['role'],
+        ], $visible);
+        jsonResponse(['version' => $version, 'title' => $title, 'messages' => $messages]);
+    }
+    $newLink = null;
+    $createdShare = $_SESSION['new_chat_share'] ?? null;
+    if (($access['manage'] ?? false) && $createdShare !== null
+        && $createdShare['owner'] === $owner && $createdShare['chat'] === $chatId) {
+        $newLink = $createdShare['link'];
+        unset($_SESSION['new_chat_share']);
+    }
     if (session_status() === PHP_SESSION_ACTIVE) {
         session_write_close();
+    }
+    if ($share !== '' && !$settings) {
+        sharedChatPage($csrf, $chat, $access, $owner, $chatId, $share, $config, $error);
+        exit;
     }
     if ($user === null) {
         loginPage($csrf, $error);
         exit;
     }
-    $chat = null;
-    if (!$settings && $chatId !== '') {
-        try {
-            $chat = readJson(chatPath($user['id'], $chatId));
-        } catch (Problem $failure) {
-            http_response_code($failure->getCode());
-            $error ??= $failure->getMessage();
-        }
-    }
     $ownedAgents = agents($user['id']);
     $edit = is_string($_GET['agent'] ?? null) ? findAgent($ownedAgents, $_GET['agent']) : null;
-    chatPage($user, $csrf, $ownedAgents, listChats($user['id']), $chat, $settings, $edit,
-        $config, $error, $notice);
+    chatPage($user, $csrf, $ownedAgents, listChats($user), $chat, $settings, $edit,
+        $config, $error, $notice, $access, $newLink);
 } catch (Throwable $failure) {
     error_log('Chat1 request failed: ' . get_class($failure) . ' at ' . basename($failure->getFile()) . ':' . $failure->getLine());
     http_response_code(500);

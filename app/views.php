@@ -16,8 +16,8 @@ function pageHeader(string $title): void
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title><?= e($title) ?> · Chat1</title>
-    <link rel="stylesheet" href="./assets/chat.css">
-    <script defer src="./assets/chat.js?v=3"></script>
+    <link rel="stylesheet" href="./assets/chat.css?v=2">
+    <script defer src="./assets/chat.js?v=4"></script>
 </head>
 <body>
     <?php
@@ -65,10 +65,10 @@ function loginPage(string $csrf, ?string $error): void
 }
 
 function chatPage(array $user, string $csrf, array $agents, array $list, ?array $chat, bool $settings,
-    ?array $edit, array $config, ?string $error, ?string $notice): void
+    ?array $edit, array $config, ?string $error, ?string $notice, ?array $access, ?string $newLink): void
 {
     $availableAgents = array_filter($agents, static fn(array $agent): bool => agentAvailableForNewChat($agent, $config));
-    pageHeader($settings ? 'Einstellungen' : ($chat['title'] ?? 'Chats'));
+    pageHeader($settings ? 'Einstellungen' : ($chat === null ? 'Chats' : chatTitle($chat, $access)));
     ?>
     <div class="layout">
         <aside class="sidebar" aria-label="Chat-Navigation">
@@ -87,12 +87,16 @@ function chatPage(array $user, string $csrf, array $agents, array $list, ?array 
                         <button class="primary">Neuer Chat</button>
                     </form>
                 <?php endif; ?>
+                <form action="./" method="post">
+                    <?php actionFields($csrf, 'create_group'); ?>
+                    <button>Neuer Gruppenchat</button>
+                </form>
             </div>
             <nav class="history" aria-label="Chatverlauf">
                 <h2>Chats</h2>
                 <?php if ($list === []): ?><p>Keine Chats vorhanden.</p><?php endif; ?>
                 <?php foreach ($list as $item): ?>
-                    <a href="./?chat=<?= e($item['id']) ?>"<?= ($chat['id'] ?? '') === $item['id'] ? ' aria-current="page"' : '' ?>><?= e($item['title']) ?></a>
+                    <a href="./<?= e(chatUrl($item['owner_id'], $item['id'])) ?>"<?= ($chat['id'] ?? '') === $item['id'] ? ' aria-current="page"' : '' ?>><?= e($item['title']) ?></a>
                 <?php endforeach; ?>
             </nav>
             <div class="account">
@@ -115,7 +119,7 @@ function chatPage(array $user, string $csrf, array $agents, array $list, ?array 
                     <?php settingsContent($user, $csrf, $agents, $edit, $config); ?>
                 </div>
             <?php elseif ($chat !== null): ?>
-                <?php conversation($user, $csrf, $chat, $agents, $config, $error); ?>
+                <?php conversation($csrf, $chat, $access, $chat['owner_id'] === $user['id'] ? $agents : agents($chat['owner_id']), $config, $error, '', $newLink); ?>
             <?php else: ?>
                 <div class="content empty">
                     <?php feedback($error); ?>
@@ -129,42 +133,204 @@ function chatPage(array $user, string $csrf, array $agents, array $list, ?array 
     pageFooter();
 }
 
-function conversation(array $user, string $csrf, array $chat, array $agents, array $config, ?string $error): void
+function chatReferenceFields(array $chat, string $share = ''): void
 {
-    $participant = $chat['participants'][1];
-    $agent = findAgent($agents, $participant['id']);
-    $pending = $chat['messages'][array_key_last($chat['messages'])] ?? null;
-    $needsRetry = ($pending['role'] ?? '') === 'user';
     ?>
-    <header class="chat-header"><h1><?= e($chat['title']) ?></h1><p><?= e($agent['nickname'] ?? $participant['nickname']) ?></p></header>
-    <div class="content conversation" data-chat-user="<?= e($user['username']) ?>" data-chat-url="./?chat=<?= e($chat['id']) ?>">
-        <?php if ($chat['messages'] === []): ?><p class="hint" data-empty-conversation>Schreib eine Nachricht, um den Chat zu beginnen.</p><?php endif; ?>
-        <?php foreach ($chat['messages'] as $message): ?>
-            <article class="message <?= $message['role'] === 'user' ? 'message-user' : '' ?>">
-                <h2><?= e($message['role'] === 'user' ? $user['username'] : $message['nickname']) ?></h2>
-                <div><?= e($message['content']) ?></div>
-            </article>
-        <?php endforeach; ?>
+    <input type="hidden" name="chat_id" value="<?= e($chat['id']) ?>">
+    <input type="hidden" name="chat_owner" value="<?= e($chat['owner_id']) ?>">
+    <input type="hidden" name="share_id" value="<?= e($share) ?>">
+    <?php
+}
+
+function conversation(string $csrf, array $chat, array $access, array $agents, array $config, ?string $error,
+    string $share, ?string $newLink = null): void
+{
+    $group = isGroupChat($chat);
+    $agent = findAgent($agents, chatAgentIds($chat)[0] ?? '');
+    $mentions = [];
+    if ($group && $access['write']) {
+        foreach (chatAgentIds($chat) as $agentId) {
+            $candidate = findAgent($agents, $agentId);
+            if ($candidate !== null && agentAvailableForNewChat($candidate, $config)) {
+                $mentions[] = '@' . $candidate['nickname'];
+            }
+        }
+    }
+    $messages = visibleChatMessages($chat, $access);
+    $pending = pendingChatTurn($chat, $access);
+    $url = './' . chatUrl($chat['owner_id'], $chat['id'], $share);
+    $updates = $url . '&view=chat_updates';
+    ?>
+    <header class="chat-header">
+        <h1><?= e(chatTitle($chat, $access)) ?></h1>
+        <p><?= e(!$access['write'] ? 'Nur lesen' : ($group ? 'Gruppenchat' : ($agent['nickname'] ?? 'Direktchat'))) ?></p>
+    </header>
+    <div class="content conversation" data-chat-user="<?= e($access['nickname']) ?>"
+        data-chat-url="<?= e($url) ?>" data-chat-updates="<?= e($updates) ?>">
+        <?php if ($access['manage']): ?>
+            <?php chatAccessPanel($csrf, $chat, $agents, $config, $newLink, $error !== null); ?>
+        <?php endif; ?>
+        <div data-chat-messages>
+            <?php if ($messages === []): ?>
+                <p class="hint" data-empty-conversation>Keine sichtbaren Nachrichten.</p>
+            <?php endif; ?>
+            <?php foreach ($messages as $message): ?>
+                <article class="message <?= $message['role'] === 'user' ? 'message-user' : '' ?>">
+                    <h2><?= e(chatMessageNickname($chat, $message)) ?></h2>
+                    <div><?= e($message['content']) ?></div>
+                </article>
+            <?php endforeach; ?>
+        </div>
+        <div data-stream-preview></div>
         <div class="composer">
             <?php feedback($error); ?>
             <p class="feedback" data-stream-error role="alert" hidden></p>
-            <?php if ($agent === null): ?>
-                <p class="hint">Der Agent wurde entfernt. Der Chatverlauf bleibt verfügbar.</p>
-            <?php elseif (agentProblems($agent, $config) !== []): ?>
-                <p class="hint">Dieser Agent ist noch nicht einsatzbereit. <a href="./?view=settings&amp;agent=<?= e($agent['id']) ?>#agent-form">Agent bearbeiten</a></p>
+            <?php if (!$access['write']): ?>
+                <p class="hint">Diese Freigabe erlaubt nur Lesen.</p>
+            <?php elseif (!$group && ($agent === null || agentProblems($agent, $config) !== [])): ?>
+                <p class="hint">Dieser Agent ist nicht einsatzbereit. Der Verlauf bleibt verfügbar.</p>
             <?php else: ?>
+                <?php if ($mentions !== []): ?>
+                    <p class="hint">Agenten erwähnen: <?= e(implode(', ', $mentions)) ?></p>
+                <?php endif; ?>
                 <form action="./" method="post" class="stack" data-send>
-                    <?php actionFields($csrf, $needsRetry ? 'retry' : 'send'); ?>
-                    <input type="hidden" name="chat_id" value="<?= e($chat['id']) ?>">
-                    <input type="hidden" name="turn_id" value="<?= $needsRetry ? e($pending['id']) : bin2hex(random_bytes(16)) ?>">
-                    <label<?= $needsRetry ? ' hidden' : '' ?>>Nachricht<textarea required name="message" rows="3"
-                        maxlength="12000" placeholder="Nachricht schreiben"<?= $needsRetry ? ' disabled' : '' ?>></textarea></label>
-                    <button class="primary"><?= $needsRetry ? 'Antwort erneut versuchen' : 'Senden' ?></button>
+                    <?php actionFields($csrf, $pending === null ? 'send' : 'retry'); ?>
+                    <?php chatReferenceFields($chat, $share); ?>
+                    <input type="hidden" name="turn_id" value="<?= e($pending ?? bin2hex(random_bytes(16))) ?>">
+                    <label<?= $pending !== null ? ' hidden' : '' ?>>Nachricht<textarea required name="message" rows="3"
+                        maxlength="12000" placeholder="Nachricht schreiben"<?= $pending !== null ? ' disabled' : '' ?>></textarea></label>
+                    <button class="primary"><?= $pending === null ? 'Senden' : 'Antwort erneut versuchen' ?></button>
                 </form>
             <?php endif; ?>
         </div>
     </div>
     <?php
+}
+
+function sharedChatPage(string $csrf, ?array $chat, ?array $access, string $owner, string $id, string $share,
+    array $config, ?string $error): void
+{
+    pageHeader($chat === null ? 'Chat-Freigabe' : chatTitle($chat, $access));
+    if ($chat === null) {
+        ?>
+        <main class="login">
+            <h1>Chat-Freigabe öffnen</h1>
+            <?php feedback($error); ?>
+            <form action="./" method="post" class="stack" data-claim-share>
+                <?php actionFields($csrf, 'claim_share'); ?>
+                <?php chatReferenceFields(['owner_id' => $owner, 'id' => $id], $share); ?>
+                <label>Freigabe-Token<input required name="token" maxlength="64" autocomplete="off"></label>
+                <button class="primary">Freigabe öffnen</button>
+            </form>
+        </main>
+        <?php
+    } else {
+        ?><main class="workspace"><?php
+        conversation($csrf, $chat, $access, agents($owner), $config, $error, $share);
+        ?></main><?php
+    }
+    pageFooter();
+}
+
+function historyFields(bool $withEnd = false): void
+{
+    ?>
+    <label class="check"><input type="checkbox" name="include_history" value="1" checked>Bisherigen Verlauf freigeben</label>
+    <label>Verlauf ab (optional)<input type="datetime-local" name="not_before"></label>
+    <?php if ($withEnd): ?>
+        <label>Verlauf bis (optional; nur bei Nur-Lesen-Links)<input type="datetime-local" name="not_after"></label>
+    <?php endif;
+}
+
+function chatAccessPanel(string $csrf, array $chat, array $agents, array $config, ?string $newLink, bool $show): void
+{
+    $available = array_filter($agents, static fn(array $agent): bool =>
+        agentAvailableForNewChat($agent, $config) && !in_array($agent['id'], chatAgentIds($chat), true));
+    $timezone = new DateTimeZone($config['timezone'] ?? 'Europe/Vienna');
+    ?>
+    <details class="panel chat-access" id="chat-access"<?= $show || $newLink !== null ? ' open' : '' ?>>
+        <summary>Teilnehmer und Freigaben</summary>
+        <?php if ($newLink !== null): ?>
+            <p class="feedback">Link erstellt: <a data-new-share href="./<?= e($newLink) ?>">Freigabelink</a>.
+                Kopiere ihn jetzt; der Token wird nicht erneut angezeigt.</p>
+        <?php endif; ?>
+        <ul class="chat-participants">
+            <?php foreach ($chat['participants'] as $participant): ?>
+                <?php $isOwner = $participant['type'] === 'user' && $participant['id'] === $chat['owner_id']; ?>
+                <li>
+                    <span><?= e($participant['nickname'] ?? 'Owner') ?>
+                        (<?= $isOwner ? 'Owner' : ($participant['type'] === 'agent' ? 'KI' : 'Lesen und schreiben') ?>)
+                        <?= e(historyRangeLabel($participant['window'] ?? [], $timezone)) ?></span>
+                    <?php if (!$isOwner): ?>
+                        <form action="./" method="post">
+                            <?php actionFields($csrf, 'remove_participant'); ?>
+                            <?php chatReferenceFields($chat); ?>
+                            <input type="hidden" name="participant_type" value="<?= e($participant['type']) ?>">
+                            <input type="hidden" name="participant_id" value="<?= e($participant['id']) ?>">
+                            <button>Entfernen</button>
+                        </form>
+                    <?php endif; ?>
+                </li>
+            <?php endforeach; ?>
+            <?php foreach ($chat['shares'] ?? [] as $id => $grant): ?>
+                <li>
+                    <span><?= e($grant['nickname']) ?><?= $grant['kind'] === 'guest' ? ' (Gast, lesen und schreiben)' : ' (Link)' ?>
+                        <?= e(historyRangeLabel($grant['window'], $timezone)) ?></span>
+                    <form action="./" method="post">
+                        <?php actionFields($csrf, 'revoke_share'); ?>
+                        <?php chatReferenceFields($chat, $id); ?>
+                        <button>Widerrufen</button>
+                    </form>
+                </li>
+            <?php endforeach; ?>
+        </ul>
+        <p class="hint">Zeitangaben für den Verlauf: <?= e($timezone->getName()) ?></p>
+        <div class="field-grid">
+            <form action="./" method="post" class="stack">
+                <?php actionFields($csrf, 'add_member'); ?>
+                <?php chatReferenceFields($chat); ?>
+                <h3>Plattformkonto einladen</h3>
+                <label>Benutzername<input required name="username" maxlength="128"></label>
+                <?php historyFields(); ?>
+                <button>Konto hinzufügen</button>
+            </form>
+            <form action="./" method="post" class="stack">
+                <?php actionFields($csrf, 'create_share'); ?>
+                <?php chatReferenceFields($chat); ?>
+                <h3>Freigabelink erstellen</h3>
+                <label>Zugriff<select name="share_kind"><option value="read">Nur lesen</option>
+                    <option value="guest">Gast: lesen und schreiben</option></select></label>
+                <label>Nickname für Gäste<input name="nickname" maxlength="60"></label>
+                <?php historyFields(true); ?>
+                <button>Link erstellen</button>
+            </form>
+        </div>
+        <?php if ($available !== []): ?>
+            <form action="./" method="post" class="stack">
+                <?php actionFields($csrf, 'add_chat_agent'); ?>
+                <?php chatReferenceFields($chat); ?>
+                <label>KI-Agent hinzufügen<select name="participant_id">
+                    <?php foreach ($available as $agent): ?>
+                        <option value="<?= e($agent['id']) ?>"><?= e($agent['nickname']) ?></option>
+                    <?php endforeach; ?>
+                </select></label>
+                <button>Agent hinzufügen</button>
+            </form>
+        <?php endif; ?>
+    </details>
+    <?php
+}
+
+function historyRangeLabel(array $window, DateTimeZone $timezone): string
+{
+    $range = [];
+    foreach (['not_before' => 'ab', 'not_after' => 'bis'] as $key => $label) {
+        if (isset($window[$key])) {
+            $at = new DateTimeImmutable($window[$key]);
+            $range[] = $label . ' ' . $at->setTimezone($timezone)->format('d.m.Y H:i');
+        }
+    }
+    return implode(' ', $range);
 }
 
 function settingsContent(array $user, string $csrf, array $agents, ?array $edit, array $config): void

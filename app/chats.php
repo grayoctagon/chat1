@@ -4,7 +4,7 @@ if (!defined('CHAT1')) { http_response_code(404); exit; }
 
 function chatPath(string $owner, string $id): string
 {
-    if (!preg_match('/\A[0-9a-f]{32}\z/', $id)) {
+    if (!preg_match('/\A[0-9a-f]{4,}\z/', $owner) || !preg_match('/\A[0-9a-f]{32}\z/', $id)) {
         throw new Problem('Chat nicht gefunden.', 404);
     }
     $path = userDir($owner) . '/chats/' . $id . '.json';
@@ -14,43 +14,143 @@ function chatPath(string $owner, string $id): string
     return $path;
 }
 
-function listChats(string $owner): array
+function listChats(array $account): array
 {
     $chats = [];
-    foreach (glob(userDir($owner) . '/chats/*.json') ?: [] as $path) {
-        $chat = readJson($path);
-        unset($chat['messages']);
-        $chats[] = $chat;
+    // The PoC does not maintain a second, potentially stale index of access grants.
+    foreach (glob(CHAT1_DATA . '/users/*/chats/*.json') ?: [] as $path) {
+        try {
+            $chat = readJson($path);
+            $access = chatAccess($chat, $account, '');
+        } catch (Problem) {
+            continue;
+        } catch (JsonException | RuntimeException $failure) {
+            error_log('Chat1 skipped an unreadable chat file: ' . get_class($failure));
+            continue;
+        }
+        $title = chatTitle($chat, $access);
+        $visible = visibleChatMessages($chat, $access);
+        $chats[] = ['id' => $chat['id'], 'owner_id' => $chat['owner_id'], 'title' => $title,
+            'updated_at' => $visible[array_key_last($visible)]['created_at'] ?? $chat['created_at']];
     }
     usort($chats, static fn(array $a, array $b) => [$b['updated_at'], $b['id']] <=> [$a['updated_at'], $a['id']]);
     return $chats;
 }
 
-function createChat(array $account, array $config): string
+function createChat(array $account, array $config, bool $group = false): string
 {
     $owner = $account['id'];
-    $agent = findAgent(agents($owner), field('agent_id', 32));
-    if ($agent === null || !agentAvailableForNewChat($agent, $config)) {
-        throw new Problem('Bitte einen eigenen, einsatzbereiten Agenten auswählen.', 422);
+    $participants = [['type' => 'user', 'id' => $owner, 'nickname' => $account['username']]];
+    if (!$group) {
+        $agent = findAgent(agents($owner), field('agent_id', 32));
+        if ($agent === null || !agentAvailableForNewChat($agent, $config)) {
+            throw new Problem('Bitte einen eigenen, einsatzbereiten Agenten auswählen.', 422);
+        }
+        $participants[] = ['type' => 'agent', 'id' => $agent['id'], 'nickname' => $agent['nickname']];
     }
     $dir = userDir($owner) . '/chats';
-    return locked($dir . '/create.lock', static function () use ($owner, $agent, $dir): string {
+    return locked($dir . '/create.lock', static function () use ($owner, $participants, $group, $dir): string {
         do {
             $id = bin2hex(random_bytes(16));
             $path = $dir . '/' . $id . '.json';
         } while (file_exists($path));
         $now = utcNow();
         writeJson($path, ['schema_version' => 1, 'id' => $id, 'owner_id' => $owner,
-            'title' => 'Neuer Chat', 'created_at' => $now, 'updated_at' => $now,
-            'participants' => [['type' => 'user', 'id' => $owner], ['type' => 'agent', 'id' => $agent['id'], 'nickname' => $agent['nickname']]],
-            'messages' => []]);
+            'mode' => $group ? 'group' : 'direct', 'title' => $group ? 'Neuer Gruppenchat' : 'Neuer Chat',
+            'created_at' => $now, 'updated_at' => $now, 'participants' => $participants,
+            'shares' => [], 'messages' => []]);
         return $id;
     });
 }
 
-function sendTurn(array $account, string $chatId, bool $retry, array $config, ?callable $emit = null): void
+function isGroupChat(array $chat): bool
 {
-    $owner = $account['id'];
+    return ($chat['mode'] ?? 'direct') === 'group';
+}
+
+function chatMessageNickname(array $chat, array $message): string
+{
+    if (isset($message['nickname'])) {
+        return $message['nickname'];
+    }
+    // Messages from version 1.1 did not store their human author's nickname.
+    static $names;
+    $names ??= array_column(readJson(CHAT1_DATA . '/users.json')['users'], 'username', 'id');
+    return $names[$chat['owner_id']] ?? 'Teilnehmer';
+}
+
+function chatAgentIds(array $chat): array
+{
+    return array_column(array_filter($chat['participants'], static fn(array $p): bool => $p['type'] === 'agent'), 'id');
+}
+
+function turnBelongsTo(array $message, array $access): bool
+{
+    return $message['role'] === 'user' && $message['author_id'] === $access['id']
+        && ($message['author_type'] ?? 'user') === $access['type'];
+}
+
+function unansweredAgents(array $chat, array $message): array
+{
+    $targets = $message['reply_agents'] ?? [];
+    if (!isGroupChat($chat) && !isset($message['reply_agents'])
+        && $message['id'] === ($chat['messages'][array_key_last($chat['messages'])]['id'] ?? null)) {
+        $targets = chatAgentIds($chat); // A pending turn from before reply plans existed.
+    }
+    $answered = [];
+    foreach ($chat['messages'] as $reply) {
+        if ($reply['role'] === 'assistant' && ($reply['reply_to'] ?? null) === $message['id']) {
+            $answered[] = $reply['author_id'];
+        }
+    }
+    return array_values(array_intersect(array_diff($targets, $answered), chatAgentIds($chat)));
+}
+
+function pendingChatTurn(array $chat, array $access): ?string
+{
+    if (!$access['write']) {
+        return null;
+    }
+    foreach (array_reverse(visibleChatMessages($chat, $access)) as $message) {
+        if (turnBelongsTo($message, $access)) {
+            return unansweredAgents($chat, $message) === [] ? null : $message['id'];
+        }
+    }
+    return null;
+}
+
+function mentionedAgents(array $chat, array $agents, string $text, array $config): array
+{
+    $targets = [];
+    foreach (chatAgentIds($chat) as $id) {
+        $agent = findAgent($agents, $id);
+        if ($agent !== null && agentAvailableForNewChat($agent, $config)
+            && preg_match('~(?<![\p{L}\p{M}\p{N}_@])@' . preg_quote($agent['nickname'], '~') . '(?![\p{L}\p{M}\p{N}_])~iu', $text)) {
+            $targets[] = $id;
+        }
+    }
+    return $targets;
+}
+
+function replyContext(array $chat, array $access, string $turn, string $agentId): array
+{
+    $context = [];
+    $passedTurn = false;
+    foreach (visibleChatMessages($chat, $access) as $message) {
+        if (!$passedTurn || ($message['reply_to'] ?? null) === $turn) {
+            if (isGroupChat($chat) && $message['author_id'] !== $agentId) {
+                $message['role'] = 'user';
+                $message['content'] = '[' . ($message['nickname'] ?? 'Teilnehmer') . '] ' . $message['content'];
+            }
+            $context[] = $message;
+        }
+        $passedTurn = $passedTurn || $message['id'] === $turn;
+    }
+    return $context;
+}
+
+function sendTurn(?array $account, string $owner, string $chatId, string $share, bool $retry, array $config, ?callable $emit = null): void
+{
     $path = chatPath($owner, $chatId);
     $turn = field('turn_id', 32);
     if (!preg_match('/\A[0-9a-f]{32}\z/', $turn)) {
@@ -60,49 +160,77 @@ function sendTurn(array $account, string $chatId, bool $retry, array $config, ?c
     if (!$retry && $text === '') {
         throw new Problem('Schreib zuerst eine Nachricht.', 422);
     }
-    // Per-chat lock stays held across the request. The session itself has already been closed.
-    locked($path . '.lock', static function () use ($path, $owner, $text, $turn, $retry, $config, $emit): void {
+    locked($path . '.lock', static function () use ($account, $owner, $share, $path, $text, $turn, $retry, $config, $emit): void {
         $chat = readJson($path);
-        $last = $chat['messages'][array_key_last($chat['messages'])] ?? null;
-        if (!$retry && in_array($turn, array_column($chat['messages'], 'id'), true)) {
-            return; // A resubmitted form never starts another inference.
+        $access = chatAccess($chat, $account, $share);
+        if (!$access['write']) {
+            throw new Problem('Diese Freigabe erlaubt nur Lesen.', 403);
         }
-        if ($retry && ($last === null || $last['role'] !== 'user' || $last['id'] !== $turn)) {
-            return;
-        }
-        if (!$retry && ($last['role'] ?? null) === 'user') {
-            throw new Problem('Für die letzte Nachricht fehlt noch eine Antwort. Bitte zuerst erneut versuchen.', 409);
-        }
-        $agentId = $chat['participants'][1]['id'];
-        $agent = findAgent(agents($owner), $agentId);
-        if ($agent === null || agentProblems($agent, $config) !== []) {
-            throw new Problem('Der Agent oder sein Endpunkt ist nicht mehr verfügbar.', 422);
-        }
-        if (!$retry && count($chat['messages']) >= 400) {
-            throw new Problem('Dieser Chat hat sein Limit erreicht. Bitte erstelle einen neuen Chat.', 422);
-        }
-        if (!$retry) {
+        $agentList = agents($owner);
+        $messageIndex = array_search($turn, array_column($chat['messages'], 'id'), true);
+        if ($retry) {
+            $message = $messageIndex !== false ? $chat['messages'][$messageIndex] : null;
+            if ($message === null || !turnBelongsTo($message, $access) || !messageInWindow($message, $access)) {
+                throw new Problem('Diese Nachricht kann nicht erneut gesendet werden.', 404);
+            }
+            $targets = unansweredAgents($chat, $message);
+        } else {
+            if ($messageIndex !== false) {
+                return; // A resubmitted form never starts another inference.
+            }
+            if (!isGroupChat($chat) && pendingChatTurn($chat, $access) !== null) {
+                throw new Problem('Für die letzte Nachricht fehlt noch eine Antwort. Bitte zuerst erneut versuchen.', 409);
+            }
+            if (count($chat['messages']) >= 400) {
+                throw new Problem('Dieser Chat hat sein Limit erreicht. Bitte erstelle einen neuen Chat.', 422);
+            }
+            $targets = isGroupChat($chat) ? mentionedAgents($chat, $agentList, $text, $config) : chatAgentIds($chat);
+            if (!isGroupChat($chat) && $targets !== []) {
+                $agent = findAgent($agentList, $targets[0]);
+                if ($agent === null || agentProblems($agent, $config) !== []) {
+                    throw new Problem('Der Agent oder sein Endpunkt ist nicht mehr verfügbar.', 422);
+                }
+            }
+            $message = ['id' => $turn, 'role' => 'user', 'author_id' => $access['id'], 'author_type' => $access['type'],
+                'nickname' => $access['nickname'], 'content' => $text, 'created_at' => chatTime(),
+                'reply_agents' => $targets];
+            if (!messageInWindow($message, $access)) {
+                $targets = $message['reply_agents'] = [];
+            }
             if ($chat['messages'] === []) {
                 preg_match('/^.{1,55}/us', preg_replace('/\s+/u', ' ', $text), $title);
                 $chat['title'] = $title[0] ?? 'Neuer Chat';
             }
-            $chat['messages'][] = ['id' => $turn, 'role' => 'user', 'author_id' => $owner,
-                'content' => $text, 'created_at' => utcNow()];
-            $chat['updated_at'] = utcNow();
+            $chat['messages'][] = $message;
+            $chat['updated_at'] = $message['created_at'];
             writeJson($path, $chat);
         }
-        $onDelta = null;
-        if ($emit !== null) {
-            // A retry is only offered after the original user message is safely stored.
-            $emit(['type' => 'start', 'nickname' => $agent['nickname'], 'message' => $retry ? null : $text]);
-            $onDelta = static function (string $delta) use ($emit): void {
-                $emit(['type' => 'delta', 'text' => $delta]);
-            };
+        foreach ($targets as $id) {
+            $agent = findAgent($agentList, $id);
+            if ($agent === null || agentProblems($agent, $config) !== []) {
+                throw new Problem('Ein angesprochener Agent ist nicht mehr verfügbar.', 422);
+            }
         }
-        $answer = complete($agent, $chat['messages'], $config, $onDelta);
-        $chat['messages'][] = ['id' => bin2hex(random_bytes(16)), 'role' => 'assistant', 'author_id' => $agentId,
-            'nickname' => $agent['nickname'], 'content' => $answer, 'created_at' => utcNow()];
-        $chat['updated_at'] = utcNow();
-        writeJson($path, $chat);
+        if ($emit !== null) {
+            $first = findAgent($agentList, $targets[0] ?? '');
+            $emit(['type' => 'start', 'nickname' => $first['nickname'] ?? '', 'message' => $retry ? null : $text]);
+        }
+        foreach ($targets as $position => $agentId) {
+            $agent = findAgent($agentList, $agentId);
+            $onDelta = null;
+            if ($emit !== null) {
+                if ($position !== 0) {
+                    $emit(['type' => 'reply', 'nickname' => $agent['nickname']]);
+                }
+                $onDelta = static function (string $delta) use ($emit): void {
+                    $emit(['type' => 'delta', 'text' => $delta]);
+                };
+            }
+            $answer = complete($agent, replyContext($chat, $access, $turn, $agentId), $config, $onDelta);
+            $chat['messages'][] = ['id' => bin2hex(random_bytes(16)), 'role' => 'assistant', 'author_id' => $agentId,
+                'nickname' => $agent['nickname'], 'content' => $answer, 'created_at' => chatTime(), 'reply_to' => $turn];
+            $chat['updated_at'] = $chat['messages'][array_key_last($chat['messages'])]['created_at'];
+            writeJson($path, $chat);
+        }
     }, true);
 }

@@ -17,7 +17,7 @@ async function* chatEvents(body) {
     }
 }
 
-function showChatMessage(composer, nickname, content, userMessage = false) {
+function showChatMessage(timeline, nickname, content, userMessage = false) {
     const article = document.createElement('article');
     article.className = userMessage ? 'message message-user' : 'message';
     const title = document.createElement('h2');
@@ -26,13 +26,15 @@ function showChatMessage(composer, nickname, content, userMessage = false) {
     const text = document.createTextNode(content);
     paragraph.append(text);
     article.append(title, paragraph);
-    composer.before(article);
+    timeline.append(article);
     return text;
 }
 
-const sendForm = document.querySelector('form[data-send]');
+const conversation = document.querySelector('[data-chat-url]');
+const timeline = conversation?.querySelector('[data-chat-messages]');
+const preview = conversation?.querySelector('[data-stream-preview]');
+const sendForm = conversation?.querySelector('form[data-send]');
 if (sendForm) {
-    const conversation = sendForm.closest('[data-chat-url]');
     const composer = sendForm.closest('.composer');
     const button = sendForm.querySelector('button');
     const errorBox = composer.querySelector('[data-stream-error]');
@@ -46,6 +48,7 @@ if (sendForm) {
             return;
         }
         button.disabled = true;
+        conversation.dataset.sending = '1';
         button.textContent = 'Warte auf Antwort …';
         if (typeof ReadableStream === 'undefined' || typeof TextDecoder === 'undefined') return;
         event.preventDefault();
@@ -66,15 +69,21 @@ if (sendForm) {
                         nickname = event.nickname;
                         if (typeof event.message === 'string') {
                             conversation.querySelector('[data-empty-conversation]')?.remove();
-                            showChatMessage(composer, conversation.dataset.chatUser, event.message, true);
+                            showChatMessage(timeline, conversation.dataset.chatUser, event.message, true);
                         }
-                        action.value = 'retry';
-                        input.disabled = true;
-                        input.closest('label').hidden = true;
+                        if (nickname !== '') {
+                            action.value = 'retry';
+                            input.disabled = true;
+                            input.closest('label').hidden = true;
+                        }
                         composer.scrollIntoView({block: 'nearest'});
+                    } else if (event.type === 'reply') {
+                        if (partial) timeline.append(partial.parentElement.closest('article'));
+                        nickname = event.nickname;
+                        partial = null;
                     } else if (event.type === 'delta') {
                         const nearBottom = window.scrollY + window.innerHeight >= document.documentElement.scrollHeight - 120;
-                        partial ??= showChatMessage(composer, nickname, '');
+                        partial ??= showChatMessage(preview, nickname, '');
                         partial.appendData(event.text);
                         if (nearBottom) composer.scrollIntoView({block: 'nearest'});
                     } else if (event.type === 'done') {
@@ -94,12 +103,67 @@ if (sendForm) {
         errorBox.textContent = partial ? 'Antwort unvollständig. ' + failure : failure;
         errorBox.hidden = false;
         button.disabled = false;
+        delete conversation.dataset.sending;
         button.textContent = action.value === 'retry' ? 'Antwort erneut versuchen' : 'Senden';
     });
     window.addEventListener('pageshow', (event) => {
         if (event.persisted) window.location.reload();
     });
 }
+
+if (conversation?.dataset.chatUpdates) {
+    const url = new URL(conversation.dataset.chatUpdates, window.location.href);
+    let version = '';
+    async function refreshChat() {
+        if (!document.hidden) {
+            try {
+                url.searchParams.set('version', version);
+                const response = await fetch(url);
+                if ([401, 403, 404].includes(response.status)) {
+                    timeline.replaceChildren();
+                    preview.replaceChildren();
+                    sendForm?.remove();
+                    document.querySelector('.chat-header h1').textContent = 'Chat nicht verfügbar';
+                    document.title = 'Chat nicht verfügbar · Chat1';
+                    const error = conversation.querySelector('[data-stream-error]');
+                    error.textContent = 'Dieser Chat oder diese Freigabe ist nicht mehr verfügbar.';
+                    error.hidden = false;
+                    return;
+                }
+                if (response.status === 200 && !conversation.dataset.sending) {
+                    const data = await response.json();
+                    if (!conversation.dataset.sending) {
+                        const nearBottom = window.scrollY + window.innerHeight >= document.documentElement.scrollHeight - 120;
+                        const messages = document.createDocumentFragment();
+                        for (const message of data.messages) {
+                            showChatMessage(messages, message.nickname, message.content, message.role === 'user');
+                        }
+                        if (data.messages.length !== 0 || !timeline.querySelector('[data-empty-conversation]')) {
+                            timeline.replaceChildren(messages);
+                        }
+                        document.querySelector('.chat-header h1').textContent = data.title;
+                        document.title = data.title + ' · Chat1';
+                        version = data.version;
+                        if (nearBottom) conversation.lastElementChild.scrollIntoView({block: 'nearest'});
+                    }
+                }
+            } catch {
+                // A temporary communication failure is retried at the next refresh.
+            }
+        }
+        setTimeout(refreshChat, 1800);
+    }
+    setTimeout(refreshChat, 1800);
+}
+
+const claimForm = document.querySelector('[data-claim-share]');
+const shareToken = new URLSearchParams(window.location.hash.slice(1)).get('token');
+if (claimForm && /^[0-9a-f]{64}$/.test(shareToken ?? '')) {
+    claimForm.elements.namedItem('token').value = shareToken;
+    claimForm.requestSubmit();
+}
+const accessPanel = document.querySelector('#chat-access');
+if (accessPanel && window.location.hash === '#chat-access') accessPanel.open = true;
 for (const form of document.querySelectorAll('form[data-confirm]')) {
     form.addEventListener('submit', (event) => {
         if (!window.confirm(form.dataset.confirm)) event.preventDefault();

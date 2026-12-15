@@ -84,6 +84,12 @@ h3 { font-size: 1rem; }
 .agent-table td:nth-child(3) { white-space: nowrap; }
 .agent-actions { display: flex; flex-wrap: wrap; align-items: center; gap: .2rem .8rem; }
 .agent-editor { background: #fff; }
+.chat-access { margin: 0 0 1rem; }
+.chat-access > summary { cursor: pointer; font-weight: 650; }
+.chat-participants { margin: .75rem 0 1rem; padding: 0; list-style: none; }
+.chat-participants li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .45rem; padding: .35rem 0; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
+.chat-participants button { padding: .25rem .55rem; }
+.chat-access > form { margin-top: 1rem; }
 .agent-problems { margin: 0; padding-left: 1.25rem; }
 .model-field-label { display: flex; align-items: baseline; gap: .35rem; }
 .model-field input { margin-top: .35rem; }
