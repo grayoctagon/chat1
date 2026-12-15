@@ -125,6 +125,46 @@ const conversation = document.querySelector('[data-chat-url]');
 const timeline = conversation?.querySelector('[data-chat-messages]');
 const preview = conversation?.querySelector('[data-stream-preview]');
 const sendForm = conversation?.querySelector('form[data-send]');
+
+function nearChatEnd() {
+    return conversation.scrollHeight - conversation.scrollTop - conversation.clientHeight <= 120;
+}
+
+function scrollToChatEnd() {
+    conversation.scrollTop = conversation.scrollHeight;
+}
+
+const sidebarToggle = document.querySelector('.sidebar-toggle');
+if (sidebarToggle) {
+    const sidebar = document.getElementById('sidebar');
+    const brandRow = sidebarToggle.parentElement;
+    const layout = sidebar.parentElement;
+    const storageKey = 'chat1:sidebar-hidden:' + window.location.pathname;
+
+    function showSidebar(visible) {
+        const atEnd = conversation && nearChatEnd();
+        // Move the same control outside the sidebar so the entire aside can be hidden.
+        if (visible) brandRow.append(sidebarToggle);
+        else layout.prepend(sidebarToggle);
+        sidebar.hidden = !visible;
+        sidebarToggle.textContent = visible ? '❮' : '❯';
+        sidebarToggle.setAttribute('aria-expanded', String(visible));
+        if (atEnd) scrollToChatEnd();
+    }
+
+    sidebarToggle.hidden = false;
+    try {
+        if (sessionStorage.getItem(storageKey) === '1') showSidebar(false);
+    } catch { /* Storage is optional. */ }
+    sidebarToggle.addEventListener('click', () => {
+        showSidebar(sidebar.hidden);
+        sidebarToggle.focus({preventScroll: true});
+        try {
+            sessionStorage.setItem(storageKey, sidebar.hidden ? '1' : '0');
+        } catch { /* The toggle still works when browser storage is blocked. */ }
+    });
+}
+
 if (sendForm) {
     const composer = sendForm.closest('.composer');
     const button = sendForm.querySelector('button');
@@ -167,16 +207,16 @@ if (sendForm) {
                             input.disabled = true;
                             input.closest('label').hidden = true;
                         }
-                        composer.scrollIntoView({block: 'nearest'});
+                        scrollToChatEnd();
                     } else if (event.type === 'reply') {
                         if (partial) timeline.append(partial.parentElement.closest('article'));
                         nickname = event.nickname;
                         partial = null;
                     } else if (event.type === 'delta') {
-                        const nearBottom = window.scrollY + window.innerHeight >= document.documentElement.scrollHeight - 120;
+                        const nearBottom = nearChatEnd();
                         partial ??= showChatMessage(preview, nickname, '');
                         partial.appendData(event.text);
-                        if (nearBottom) composer.scrollIntoView({block: 'nearest'});
+                        if (nearBottom) scrollToChatEnd();
                     } else if (event.type === 'done') {
                         window.location.assign(conversation.dataset.chatUrl);
                         return;
@@ -225,7 +265,7 @@ if (conversation?.dataset.chatUpdates) {
                 if (response.status === 200 && !conversation.dataset.sending) {
                     const data = await response.json();
                     if (!conversation.dataset.sending) {
-                        const nearBottom = window.scrollY + window.innerHeight >= document.documentElement.scrollHeight - 120;
+                        const nearBottom = nearChatEnd();
                         const messages = document.createDocumentFragment();
                         for (const message of data.messages) {
                             showChatMessage(messages, message.nickname, message.content, message.role === 'user');
@@ -235,7 +275,7 @@ if (conversation?.dataset.chatUpdates) {
                         }
                         setChatTitle(historyList?.querySelector('.history-link[aria-current]'), data.title);
                         version = data.version;
-                        if (nearBottom && !accessDialog?.open) conversation.lastElementChild.scrollIntoView({block: 'nearest'});
+                        if (nearBottom && !accessDialog?.open) scrollToChatEnd();
                     }
                 }
             } catch {
@@ -354,8 +394,7 @@ for (const form of document.querySelectorAll('form[data-confirm]')) {
         if (!window.confirm(form.dataset.confirm)) event.preventDefault();
     });
 }
-const lastMessage = document.querySelector('.message:last-of-type');
-if (lastMessage && !accessDialog?.open) lastMessage.scrollIntoView({block: 'nearest'});
+if (timeline?.querySelector('.message') && !accessDialog?.open) scrollToChatEnd();
 
 const modelInfo = document.querySelector('[data-model-info]');
 const modelDialog = document.querySelector('#agent-models');

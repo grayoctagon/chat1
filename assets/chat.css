@@ -45,6 +45,13 @@ h3 { font-size: 1rem; }
 .sidebar { background: #dfdfdf; border-right: 1px solid var(--line); display: flex; flex-direction: column; min-width: 0; }
 .sidebar-top, .history, .account { padding: 1.2rem; }
 .sidebar-top { display: grid; gap: 1.15rem; }
+.sidebar-brand { display: flex; align-items: center; justify-content: space-between; }
+.sidebar-toggle { width: 2.25rem; height: 2.25rem; padding: 0; line-height: 1; }
+.sidebar[hidden], .sidebar-toggle[hidden] { display: none; }
+.layout:has(> .sidebar[hidden]) { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); }
+.layout > .sidebar-toggle { position: absolute; top: 1rem; left: 1rem; z-index: 1; }
+.layout > .sidebar-toggle ~ .workspace .chat-header { padding-left: 4rem; }
+.layout > .sidebar-toggle ~ .workspace > :is(.empty, .settings) { padding-top: 4.25rem; }
 .new-chat { display: grid; grid-template-columns: minmax(0, 1fr) 2.75rem; gap: .4rem; }
 .new-chat > button { height: 2.75rem; padding: 0; }
 .agent-picker { width: min(100% - 2rem, 15rem); max-height: 50dvh; overflow-y: auto; }
@@ -73,10 +80,23 @@ h3 { font-size: 1rem; }
 .content { width: min(100% - 3rem, 53rem); margin-inline: auto; }
 .content.empty { padding-block: clamp(2rem, 13vh, 8rem); }
 .empty p { margin-top: .75rem; color: var(--muted); }
-.chat-header { display: flex; align-items: flex-start; justify-content: space-between; gap: .75rem; padding: 1.25rem clamp(1rem, 4vw, 2rem); border-bottom: 1px solid var(--line); background: #efefef; }
+.chat-header { display: flex; flex: none; max-height: 35%; overflow-y: auto; align-items: flex-start; justify-content: space-between; gap: .75rem; padding: 1.25rem clamp(1rem, 4vw, 2rem); border-bottom: 1px solid var(--line); background: #efefef; }
 .share-trigger { flex: none; }
 .chat-header h1 { min-width: 0; font-size: 1.35rem; }
-.conversation { padding-block: 1.5rem; }
+/* Constrain only open chats. Settings and the start page keep normal page scrolling. */
+.layout:has(.conversation), body > .workspace:has(.conversation) { height: 100dvh; }
+.layout:has(.conversation) { grid-template-rows: minmax(0, 1fr); }
+.layout:has(.conversation) :is(.sidebar, .history) { min-height: 0; overflow-y: auto; }
+.workspace:has(> .conversation) { display: flex; flex-direction: column; min-height: 0; }
+.content.conversation {
+    flex: 1;
+    min-height: 0;
+    width: 100%;
+    padding: 1.5rem max(1.5rem, (100% - 53rem) / 2);
+    overflow-y: auto;
+    overscroll-behavior-y: contain;
+    overflow-wrap: anywhere;
+}
 .message { margin-bottom: .8rem; padding: 1rem 1.15rem; border: 1px solid var(--line); background: #fff; }
 .message-user { background: #e9e9e9; }
 .message h2 { font-size: .88rem; margin-bottom: .35rem; }
@@ -126,6 +146,10 @@ h3 { font-size: 1rem; }
 
 @media (max-width: 650px) {
     .layout { grid-template-columns: 1fr; }
+    .layout:has(.conversation) { grid-template-rows: auto minmax(0, 1fr); }
+    .layout:has(.conversation) .sidebar { max-height: 40dvh; }
+    .layout:has(.conversation) .history { flex: 0 1 auto; min-height: 5rem; }
+    .content.conversation { padding: 1rem; }
     .sidebar { border-right: 0; border-bottom: 1px solid var(--line); }
     .sidebar-top, .history, .account { padding: .75rem 1rem; }
     .sidebar-top { gap: .6rem; }

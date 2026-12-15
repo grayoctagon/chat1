@@ -78,9 +78,13 @@ function chatPage(array $user, string $csrf, array $agents, array $list, ?array 
     pageHeader($settings ? 'Einstellungen' : ($chat === null ? 'Chats' : chatTitle($chat, $access)));
     ?>
     <div class="layout">
-        <aside class="sidebar" aria-label="Chat-Navigation">
+        <aside class="sidebar" id="sidebar" aria-label="Chat-Navigation">
             <div class="sidebar-top">
-                <a class="brand" href="./">Chat1</a>
+                <div class="sidebar-brand">
+                    <a class="brand" href="./">Chat1</a>
+                    <button type="button" class="sidebar-toggle" title="Seitenleiste umschalten"
+                        aria-label="Seitenleiste umschalten" aria-controls="sidebar" aria-expanded="true" hidden>❮</button>
+                </div>
                 <form action="./" method="post" class="new-chat">
                     <?php actionFields($csrf, 'create_chat'); ?>
                     <button type="submit" class="primary" title="<?= e($newChatTitle) ?>">Neuer Chat</button>
