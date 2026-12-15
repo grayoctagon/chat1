@@ -73,29 +73,30 @@ function loginPage(string $csrf, ?string $error): void
 function chatPage(array $user, string $csrf, array $agents, array $list, ?array $chat, bool $settings,
     ?array $edit, array $config, ?string $error, ?string $notice, ?array $access, ?string $newLink, ?string $accessTab): void
 {
-    $availableAgents = array_filter($agents, static fn(array $agent): bool => agentAvailableForNewChat($agent, $config));
+    $availableAgents = array_values(array_filter($agents, static fn(array $agent): bool => agentAvailableForNewChat($agent, $config)));
+    $newChatTitle = $availableAgents ? 'Neuer Chat mit ' . $availableAgents[0]['nickname'] : 'Neuer Chat ohne Agent';
     pageHeader($settings ? 'Einstellungen' : ($chat === null ? 'Chats' : chatTitle($chat, $access)));
     ?>
     <div class="layout">
         <aside class="sidebar" aria-label="Chat-Navigation">
             <div class="sidebar-top">
                 <a class="brand" href="./">Chat1</a>
-                <?php if ($availableAgents === []): ?>
-                    <a class="button primary" href="./?view=settings#agents">Agent einrichten</a>
-                <?php else: ?>
-                    <form action="./" method="post" class="new-chat stack">
-                        <?php actionFields($csrf, 'create_chat'); ?>
-                        <label>Agent für neuen Chat<select name="agent_id">
-                            <?php foreach ($availableAgents as $agent): ?>
-                                <option value="<?= e($agent['id']) ?>"><?= e($agent['nickname']) ?></option>
-                            <?php endforeach; ?>
-                        </select></label>
-                        <button class="primary">Neuer Chat</button>
-                    </form>
-                <?php endif; ?>
-                <form action="./" method="post">
-                    <?php actionFields($csrf, 'create_group'); ?>
-                    <button>Neuer Chat ohne Agent</button>
+                <form action="./" method="post" class="new-chat">
+                    <?php actionFields($csrf, 'create_chat'); ?>
+                    <button type="submit" class="primary" title="<?= e($newChatTitle) ?>">Neuer Chat</button>
+                    <button type="button" popovertarget="new-chat-agents" aria-label="Agenten auswählen"
+                        title="<?= e($newChatTitle) ?>">☰</button>
+                    <div id="new-chat-agents" class="agent-picker" popover role="group" aria-label="Agenten für neuen Chat">
+                        <?php if (!$availableAgents): ?>
+                            <p class="hint">Keine einsatzbereiten Agenten vorhanden.</p>
+                        <?php endif; ?>
+                        <?php foreach ($availableAgents as $index => $agent): ?>
+                            <label class="check">
+                                <input type="checkbox" name="agent_id[]" value="<?= e($agent['id']) ?>"<?= $index === 0 ? ' checked' : '' ?>>
+                                <span><?= e($agent['nickname']) ?></span>
+                            </label>
+                        <?php endforeach; ?>
+                    </div>
                 </form>
             </div>
             <nav class="history" aria-label="Chatverlauf" data-csrf="<?= e($csrf) ?>">
@@ -143,7 +144,7 @@ function chatPage(array $user, string $csrf, array $agents, array $list, ?array 
                 <div class="content empty">
                     <?php feedback($error); ?>
                     <h1>Deine Chats</h1>
-                    <p><?= $availableAgents === [] ? 'Richte einen Agenten ein, um deinen ersten Chat zu starten.' : 'Wähle links einen Chat oder starte einen neuen.' ?></p>
+                    <p>Wähle einen Chat oder starte einen neuen.</p>
                 </div>
             <?php endif; ?>
         </main>

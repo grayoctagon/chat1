@@ -15,7 +15,9 @@ Der Einstieg orientiert sich am vertrauten ChatGPT-Ablauf: Eine Person öffnet e
 
 ### Erster Umfang und Konten
 
-**Neuer Chat** fügt beim Anlegen den gewählten Agenten hinzu. **Neuer Chat ohne Agent** beginnt nur mit dem Owner. Beide verwenden dasselbe Chatformat; die Teilnehmer können später geändert werden. Antworttext erscheint schon beim Generieren. Wird der Stream unterbrochen, bleibt der angezeigte Teil bis zum Neuladen sichtbar und ist als unvollständig markiert. Im Verlauf werden nur abgeschlossene Modellantworten gespeichert. **Antwort erneut versuchen** dupliziert weder die Nutzernachricht noch bereits abgeschlossene Antworten zur gleichen Nachricht.
+Über **☰** neben **Neuer Chat** lassen sich beliebig viele der eigenen einsatzbereiten Agenten auswählen. Der erste ist vorausgewählt. Ohne Häkchen startet der Chat nur mit dem Owner. Beim Überfahren der Buttons zeigt ein Tooltip die aktuelle Auswahl. Die Teilnehmer können später geändert werden.
+
+Antworttext erscheint schon beim Generieren. Wird der Stream unterbrochen, bleibt der angezeigte Teil bis zum Neuladen sichtbar und ist als unvollständig markiert. Im Verlauf werden nur abgeschlossene Modellantworten gespeichert. **Antwort erneut versuchen** dupliziert weder die Nutzernachricht noch bereits abgeschlossene Antworten zur gleichen Nachricht.
 
 Über **☰** neben einem Chat im Verlauf lässt sich dieser in einem neuen Tab öffnen. Nur der Owner kann ihn umbenennen oder nach Bestätigung endgültig für alle Teilnehmer löschen. Dabei werden auch die Freigabelinks ungültig.
 

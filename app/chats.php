@@ -37,16 +37,18 @@ function listChats(array $account): array
     return $chats;
 }
 
-function createChat(array $account, array $config, bool $withAgent = true): string
+function createChat(array $account, array $config, array $agentIds): string
 {
     $owner = $account['id'];
     $participants = [['type' => 'user', 'id' => $owner, 'nickname' => $account['username']]];
-    if ($withAgent) {
-        $agent = findAgent(agents($owner), field('agent_id', 32));
+    $available = $agentIds === [] ? [] : array_column(agents($owner), null, 'id');
+    foreach ($agentIds as $id) {
+        $agent = is_string($id) ? ($available[$id] ?? null) : null;
         if ($agent === null || !agentAvailableForNewChat($agent, $config)) {
-            throw new Problem('Bitte einen eigenen, einsatzbereiten Agenten auswählen.', 422);
+            throw new Problem('Bitte jeden einsatzbereiten eigenen Agenten höchstens einmal auswählen.', 422);
         }
         $participants[] = ['type' => 'agent', 'id' => $agent['id'], 'nickname' => $agent['nickname']];
+        unset($available[$id]);
     }
     $dir = userDir($owner) . '/chats';
     return locked($dir . '/create.lock', static function () use ($owner, $participants, $dir): string {

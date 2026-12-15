@@ -30,6 +30,29 @@ function showChatMessage(timeline, nickname, content, userMessage = false) {
     return text;
 }
 
+// Keep sidebar popovers in the viewport, including inside the scrollable history.
+function placeSidebarMenu(trigger, menu) {
+    if (!menu.matches(':popover-open')) return;
+    const rect = trigger.getBoundingClientRect();
+    const below = rect.bottom + menu.offsetHeight <= window.innerHeight;
+    menu.style.top = Math.max(0, below ? rect.bottom : rect.top - menu.offsetHeight) + 'px';
+    menu.style.left = Math.max(0, rect.right - menu.offsetWidth) + 'px';
+}
+
+const newChat = document.querySelector('.new-chat');
+if (newChat) {
+    const picker = newChat.querySelector('.agent-picker');
+    const trigger = newChat.querySelector('[popovertarget]');
+    const updateTitle = () => {
+        const names = Array.from(picker.querySelectorAll('input:checked'), input => input.labels[0].textContent.trim());
+        const title = names.length ? 'Neuer Chat mit ' + names.join(', ') : 'Neuer Chat ohne Agent';
+        for (const button of newChat.querySelectorAll('button')) button.title = title;
+    };
+    picker.addEventListener('change', updateTitle);
+    window.addEventListener('pageshow', updateTitle);
+    picker.addEventListener('toggle', () => placeSidebarMenu(trigger, picker));
+}
+
 const historyList = document.querySelector('.history');
 
 function setChatTitle(link, title) {
@@ -55,14 +78,7 @@ if (historyList && typeof HTMLElement.prototype.showPopover === 'function') {
         const menu = item.querySelector('.history-menu');
         const link = item.querySelector('.history-link');
         trigger.hidden = false;
-        // A native popover stays outside the scrollable history on narrow screens.
-        menu.addEventListener('toggle', () => {
-            if (!menu.matches(':popover-open')) return;
-            const rect = trigger.getBoundingClientRect();
-            const below = rect.bottom + menu.offsetHeight <= window.innerHeight;
-            menu.style.top = Math.max(0, below ? rect.bottom : rect.top - menu.offsetHeight) + 'px';
-            menu.style.left = Math.max(0, rect.right - menu.offsetWidth) + 'px';
-        });
+        menu.addEventListener('toggle', () => placeSidebarMenu(trigger, menu));
         menu.addEventListener('click', async (event) => {
             menu.hidePopover();
             const action = event.target.dataset.edit;
@@ -99,9 +115,10 @@ if (historyList && typeof HTMLElement.prototype.showPopover === 'function') {
             }
         });
     }
-    const closeHistoryMenu = () => historyList.querySelector(':popover-open')?.hidePopover();
-    window.addEventListener('resize', closeHistoryMenu);
-    window.addEventListener('scroll', closeHistoryMenu, true);
+    const closeSidebarMenu = () => document.querySelector('.sidebar :popover-open')?.hidePopover();
+    window.addEventListener('resize', closeSidebarMenu);
+    window.addEventListener('scroll', closeSidebarMenu);
+    historyList.addEventListener('scroll', closeSidebarMenu);
 }
 
 const conversation = document.querySelector('[data-chat-url]');

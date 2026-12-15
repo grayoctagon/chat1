@@ -135,9 +135,10 @@ try {
                     session_write_close();
                     jsonResponse(discoverAgentModels($user['id'], $config));
                 case 'create_chat':
-                    redirect('?chat=' . createChat($user, $config));
+                    // Older open tabs submit a single ID instead of a checkbox list.
+                    redirect('?chat=' . createChat($user, $config, (array) ($_POST['agent_id'] ?? [])));
                 case 'create_group':
-                    redirect('?chat=' . createChat($user, $config, withAgent: false));
+                    redirect('?chat=' . createChat($user, $config, []));
                 case 'rename_chat':
                 case 'delete_chat':
                     jsonResponse(editOwnedChat($user, field('chat_owner', 128), field('chat_id', 32), $action));
