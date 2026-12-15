@@ -72,6 +72,7 @@ try {
     $csrf = $_SESSION['csrf'];
     $method = $_SERVER['REQUEST_METHOD'];
     $modelLookup = $method === 'POST' && ($_POST['action'] ?? null) === 'list_agent_models';
+    $historyEdit = $method === 'POST' && in_array($_POST['action'] ?? null, ['rename_chat', 'delete_chat'], true);
     $chatStream = $method === 'POST' && ($_SERVER['HTTP_ACCEPT'] ?? '') === 'text/event-stream'
         && in_array($_POST['action'] ?? null, ['send', 'retry'], true);
     $settings = ($_GET['view'] ?? null) === 'settings';
@@ -137,6 +138,9 @@ try {
                     redirect('?chat=' . createChat($user, $config));
                 case 'create_group':
                     redirect('?chat=' . createChat($user, $config, withAgent: false));
+                case 'rename_chat':
+                case 'delete_chat':
+                    jsonResponse(editOwnedChat($user, field('chat_owner', 128), field('chat_id', 32), $action));
                 case 'add_member':
                 case 'add_chat_agent':
                 case 'remove_participant':
@@ -182,7 +186,7 @@ try {
             };
         }
     } catch (Problem $failure) {
-        if ($modelLookup || $chatStream) {
+        if ($modelLookup || $chatStream || $historyEdit) {
             jsonResponse(['error' => $failure->getMessage()], $failure->getCode());
         }
         http_response_code($failure->getCode());

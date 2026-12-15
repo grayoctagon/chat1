@@ -30,6 +30,80 @@ function showChatMessage(timeline, nickname, content, userMessage = false) {
     return text;
 }
 
+const historyList = document.querySelector('.history');
+
+function setChatTitle(link, title) {
+    if (link) {
+        link.textContent = title;
+        link.parentElement.querySelector('.history-trigger').setAttribute('aria-label', 'Menü: ' + title);
+    }
+    if (!link || link.hasAttribute('aria-current')) {
+        document.querySelector('.chat-header h1').textContent = title;
+        document.title = title + ' · Chat1';
+    }
+}
+
+function removeHistoryItem(item) {
+    if (!item) return;
+    item.remove();
+    historyList.querySelector('[data-history-empty]').hidden = !!historyList.querySelector('.history-item');
+}
+
+if (historyList && typeof HTMLElement.prototype.showPopover === 'function') {
+    for (const item of historyList.querySelectorAll('.history-item')) {
+        const trigger = item.querySelector('.history-trigger');
+        const menu = item.querySelector('.history-menu');
+        const link = item.querySelector('.history-link');
+        trigger.hidden = false;
+        // A native popover stays outside the scrollable history on narrow screens.
+        menu.addEventListener('toggle', () => {
+            if (!menu.matches(':popover-open')) return;
+            const rect = trigger.getBoundingClientRect();
+            const below = rect.bottom + menu.offsetHeight <= window.innerHeight;
+            menu.style.top = Math.max(0, below ? rect.bottom : rect.top - menu.offsetHeight) + 'px';
+            menu.style.left = Math.max(0, rect.right - menu.offsetWidth) + 'px';
+        });
+        menu.addEventListener('click', async (event) => {
+            menu.hidePopover();
+            const action = event.target.dataset.edit;
+            if (!action || trigger.disabled) return;
+            const chat = new URL(link.href).searchParams;
+            const body = new URLSearchParams({
+                action, csrf: historyList.dataset.csrf, chat_id: chat.get('chat'), chat_owner: chat.get('owner'),
+            });
+            if (action === 'rename_chat') {
+                const title = window.prompt('Neuer Chat-Titel:', link.textContent)?.trim();
+                if (!title || title === link.textContent) return;
+                body.set('title', title);
+            } else if (action !== 'delete_chat' ||
+                !window.confirm('Chat „' + link.textContent + '“ für alle Teilnehmer endgültig löschen?')) {
+                return;
+            }
+            trigger.disabled = true;
+            try {
+                const response = await fetch('./', {method: 'POST', body});
+                const result = await response.json();
+                if (!response.ok) {
+                    window.alert(result.error);
+                } else if (action === 'rename_chat') {
+                    setChatTitle(link, result.title);
+                } else if (link.hasAttribute('aria-current')) {
+                    window.location.replace('./');
+                } else {
+                    removeHistoryItem(item);
+                }
+            } catch {
+                window.alert('Die Änderung konnte nicht bestätigt werden. Bitte lade die Seite neu.');
+            } finally {
+                trigger.disabled = false;
+            }
+        });
+    }
+    const closeHistoryMenu = () => historyList.querySelector(':popover-open')?.hidePopover();
+    window.addEventListener('resize', closeHistoryMenu);
+    window.addEventListener('scroll', closeHistoryMenu, true);
+}
+
 const conversation = document.querySelector('[data-chat-url]');
 const timeline = conversation?.querySelector('[data-chat-messages]');
 const preview = conversation?.querySelector('[data-stream-preview]');
@@ -120,6 +194,7 @@ if (conversation?.dataset.chatUpdates) {
                 url.searchParams.set('version', version);
                 const response = await fetch(url);
                 if ([401, 403, 404].includes(response.status)) {
+                    removeHistoryItem(historyList?.querySelector('.history-link[aria-current]')?.closest('.history-item'));
                     timeline.replaceChildren();
                     preview.replaceChildren();
                     sendForm?.remove();
@@ -141,8 +216,7 @@ if (conversation?.dataset.chatUpdates) {
                         if (data.messages.length !== 0 || !timeline.querySelector('[data-empty-conversation]')) {
                             timeline.replaceChildren(messages);
                         }
-                        document.querySelector('.chat-header h1').textContent = data.title;
-                        document.title = data.title + ' · Chat1';
+                        setChatTitle(historyList?.querySelector('.history-link[aria-current]'), data.title);
                         version = data.version;
                         if (nearBottom && !accessDialog?.open) conversation.lastElementChild.scrollIntoView({block: 'nearest'});
                     }

@@ -63,6 +63,42 @@ function createChat(array $account, array $config, bool $withAgent = true): stri
     });
 }
 
+function editOwnedChat(array $account, string $owner, string $id, string $action): array
+{
+    if ($owner !== $account['id']) {
+        throw new Problem('Chat nicht gefunden.', 404);
+    }
+    $path = chatPath($owner, $id);
+    return locked($path . '.lock', static function () use ($path, $account, $action): array {
+        clearstatcache(true, $path);
+        if (!is_file($path)) {
+            throw new Problem('Chat nicht gefunden.', 404);
+        }
+        $chat = readJson($path);
+        if (!chatAccess($chat, $account, '')['manage']) {
+            throw new Problem('Chat nicht gefunden.', 404);
+        }
+        if ($action === 'delete_chat') {
+            if (!unlink($path)) {
+                throw new Problem('Der Chat konnte nicht gelöscht werden.', 500);
+            }
+            return ['deleted' => true];
+        }
+        if ($action !== 'rename_chat') {
+            throw new Problem('Unbekannte Aktion.', 400);
+        }
+        $title = trim(field('title', 640));
+        if (!preg_match('/\A[^\p{Cc}\p{Zl}\p{Zp}]{1,160}\z/u', $title) || !preg_match('/\S/u', $title)) {
+            throw new Problem('Bitte einen einzeiligen Titel mit 1 bis 160 Zeichen eingeben.', 422);
+        }
+        $chat['title'] = $title;
+        $chat['title_edited'] = true;
+        $chat['updated_at'] = utcNow();
+        writeJson($path, $chat);
+        return ['title' => $title];
+    }, true);
+}
+
 function directChatAgentId(array $chat): ?string
 {
     $participants = array_values(array_filter($chat['participants'], static fn(array $participant): bool =>
@@ -213,7 +249,7 @@ function sendTurn(?array $account, string $owner, string $chatId, string $share,
             if (!messageInWindow($message, $access)) {
                 $targets = $message['reply_agents'] = [];
             }
-            if ($chat['messages'] === []) {
+            if ($chat['messages'] === [] && empty($chat['title_edited'])) {
                 preg_match('/^.{1,55}/us', preg_replace('/\s+/u', ' ', $text), $title);
                 $chat['title'] = $title[0] ?? 'Neuer Chat';
             }

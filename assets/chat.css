@@ -49,9 +49,18 @@ h3 { font-size: 1rem; }
 .new-chat button { justify-self: stretch; }
 .history { flex: 1; border-top: 1px solid var(--line); padding-top: .95rem; }
 .history h2, .history p { font-size: .88rem; margin-bottom: .6rem; color: var(--muted); }
-.history a { display: block; padding: .45rem .55rem; margin-inline: -.12rem; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; text-decoration: none; }
-.history a:hover, .history a[aria-current] { background: #c8c8c8; }
-.history a[aria-current] { box-shadow: inset 3px 0 #333; }
+.history-item { display: flex; margin-inline: -.12rem; }
+.history-link { flex: 1; padding: .45rem .55rem; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; text-decoration: none; }
+.history-item:hover, .history-item:has([aria-current]) { background: #c8c8c8; }
+.history-link[aria-current] { box-shadow: inset 3px 0 #333; }
+.history-trigger { border: 0; padding: 0 .65rem; background: transparent; }
+.history-trigger[hidden] { display: none; }
+.history-trigger:hover, .history-item:has(:popover-open) .history-trigger { background: #b6b6b6; }
+.history-menu { position: fixed; inset: auto; margin: 0; padding: .2rem; border: 1px solid #929292; background: var(--paper); color: inherit; box-shadow: 0 .25rem .8rem #0002; }
+.history-menu :is(a, button) { display: block; width: 100%; padding: .5rem .85rem; background: transparent; border: 0; text-align: left; text-decoration: none; }
+.history-menu :is(a, button:enabled):hover { background: #dfdfdf; }
+.history-menu :focus-visible { outline-offset: -2px; }
+.history-menu button:disabled { color: var(--muted); cursor: not-allowed; }
 .account { display: flex; align-items: flex-start; flex-direction: column; gap: .35rem; border-top: 1px solid var(--line); font-size: .9rem; overflow-wrap: anywhere; }
 .account span { font-weight: 650; }
 .quiet { background: transparent; padding: .1rem 0; border: 0; text-decoration: underline; text-underline-offset: .2em; }

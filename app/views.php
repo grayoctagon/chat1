@@ -98,11 +98,24 @@ function chatPage(array $user, string $csrf, array $agents, array $list, ?array 
                     <button>Neuer Chat ohne Agent</button>
                 </form>
             </div>
-            <nav class="history" aria-label="Chatverlauf">
+            <nav class="history" aria-label="Chatverlauf" data-csrf="<?= e($csrf) ?>">
                 <h2>Chats</h2>
-                <?php if ($list === []): ?><p>Keine Chats vorhanden.</p><?php endif; ?>
-                <?php foreach ($list as $item): ?>
-                    <a href="./<?= e(chatUrl($item['owner_id'], $item['id'])) ?>"<?= ($chat['id'] ?? '') === $item['id'] ? ' aria-current="page"' : '' ?>><?= e($item['title']) ?></a>
+                <p data-history-empty<?= $list === [] ? '' : ' hidden' ?>>Keine Chats vorhanden.</p>
+                <?php foreach ($list as $index => $item):
+                    $url = './' . chatUrl($item['owner_id'], $item['id']);
+                    $current = ($chat['id'] ?? '') === $item['id'] && $chat['owner_id'] === $item['owner_id'];
+                    $own = $item['owner_id'] === $user['id'];
+                    ?>
+                    <div class="history-item">
+                        <a class="history-link" href="<?= e($url) ?>"<?= $current ? ' aria-current="page"' : '' ?>><?= e($item['title']) ?></a>
+                        <button type="button" class="history-trigger" popovertarget="history-<?= $index ?>"
+                            aria-label="Menü: <?= e($item['title']) ?>" hidden>☰</button>
+                        <div class="history-menu" id="history-<?= $index ?>" popover>
+                            <a href="<?= e($url) ?>" target="_blank" rel="noopener">In neuem Tab öffnen</a>
+                            <button type="button" data-edit="rename_chat"<?= $own ? '' : ' disabled title="Nur der Owner kann den Chat umbenennen."' ?>>Umbenennen</button>
+                            <button type="button" data-edit="delete_chat"<?= $own ? '' : ' disabled title="Nur der Owner kann den Chat löschen."' ?>>Löschen</button>
+                        </div>
+                    </div>
                 <?php endforeach; ?>
             </nav>
             <div class="account">
