@@ -13,25 +13,44 @@ function assetUrl(string $file): string
     return './assets/' . $file . ($version === false ? '' : '?v=' . substr($version, 0, 16));
 }
 
+/** Format validated JSON without parsing numbers into floats or changing object and array types. */
+function prettyToolJson(string $json): string
+{
+    $depth = 0;
+    // Keep strings (including their escape sequences) intact. Only change whitespace around delimiters.
+    $tokens = '~"(?:[^"\\\\]++|\\\\.)*+"|\{\s*\}|\[\s*\]|[][{}:,]|\s+~';
+    return preg_replace_callback($tokens, static function (array $match) use (&$depth): string {
+        $token = $match[0];
+        return match ($token[0]) {
+            '"' => $token,
+            '{', '[' => strlen($token) > 1 ? $token[0] . substr($token, -1) : $token . "\n" . str_repeat('  ', ++$depth),
+            '}', ']' => "\n" . str_repeat('  ', --$depth) . $token,
+            ',' => ",\n" . str_repeat('  ', $depth),
+            ':' => ': ',
+            default => '',
+        };
+    }, $json) ?? $json;
+}
+
 /** Use one presentation for the initial page, streaming and subsequent live updates. */
 function toolActivityView(array $activity): array
 {
+    if (!isset($activity['arguments_json'])) {
+        $activity = legacyToolActivity($activity);
+    }
     $name = $activity['name'];
     $status = $activity['status'];
-    $detail = $activity['detail'] ?? null;
-    if ($status === 'error') {
-        $detail = ['error' => $detail];
-    } elseif ($name === 'get_current_datetime' && is_string($detail)) {
-        // Older calls recorded only an offset, which cannot identify a time zone.
-        $detail = ['datetime' => $detail, 'timezone' => null];
+    $args = $activity['arguments_json'];
+    $result = $activity['result_json'] ?? 'null';
+    // Invalid calls still have a useful diagnostic: show the original input as a JSON string.
+    if (!json_validate($args, 64)) {
+        $args = json_encode($args, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
     }
-    $data = ['tool' => $name, 'arguments' => (object) [], 'result' => $detail];
-    $json = json_encode($data, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR);
-    // Two spaces per level keep the result readable on phones.
-    $json = preg_replace_callback('/^ +/m', static fn($m) => str_repeat(' ', intdiv(strlen($m[0]), 2)), $json);
+    $json = prettyToolJson('{"tool":' . json_encode($name, JSON_THROW_ON_ERROR) .
+        ',"arguments":' . $args . ',"result":' . $result . '}');
     $state = match ($status) {
         'running' => 'läuft …',
-        'done' => $name === 'get_current_datetime' ? 'abgerufen ✓' : 'erledigt ✓',
+        'done' => (toolCatalog()[$name]['success'] ?? 'erledigt') . ' ✓',
         default => 'fehlgeschlagen ✕',
     };
     $ms = $activity['duration_ms'] ?? null;

@@ -8,6 +8,7 @@ function toolCatalog(): array
     return [
         'get_current_datetime' => [
             'label' => 'Datum und Uhrzeit',
+            'success' => 'abgerufen',
             'description' => 'Get the current date and time in the asking user’s time zone, as ISO 8601 with UTC offset. '
                 . 'Use for questions about the current date or time, not for formatting a given date.',
             'parameters' => ['type' => 'object', 'properties' => (object) [], 'additionalProperties' => false],
@@ -21,15 +22,14 @@ function currentDateTimeTool(stdClass $args, array $context): array
     if ((array) $args !== []) {
         throw new InvalidArgumentException();
     }
-    // The browser supplies a zone, never the clock. Do not send the IANA location to the model.
+    // The browser supplies a zone, never the clock.
     $zones = DateTimeZone::listIdentifiers(DateTimeZone::ALL_WITH_BC);
     $zone = $context['timezone'] ?? '';
     if (!in_array($zone, $zones, true)) {
         $zone = $context['default_timezone'] ?? 'UTC';
     }
     $now = new DateTimeImmutable('now', new DateTimeZone($zone));
-    $value = $now->format(DateTimeInterface::ATOM);
-    return ['content' => $value, 'detail' => ['datetime' => $value, 'timezone' => $zone]];
+    return ['datetime' => $now->format(DateTimeInterface::ATOM), 'timezone' => $zone];
 }
 
 function agentTools(array $agent, array $personas): array
@@ -51,23 +51,41 @@ function toolSchemas(array $tools, bool $responses): array
     return $schemas;
 }
 
-// Only the explicitly public detail enters the UI and chat file. Arguments and protocol IDs do not.
+// Encode once: this exact JSON goes to the provider and into the chat activity.
 function executeChatTool(array $tool, string $arguments, array $context): array
 {
     try {
-        $args = json_decode($arguments, false, 16, JSON_THROW_ON_ERROR);
+        $args = json_decode($arguments, false, 64, JSON_BIGINT_AS_STRING);
         if (!$args instanceof stdClass) {
             throw new InvalidArgumentException();
         }
         $result = ($tool['run'])($args, $context);
-        return ['status' => 'done', 'content' => $result['content'], 'detail' => $result['detail']];
-    } catch (JsonException | InvalidArgumentException) {
+        return ['status' => 'done', 'result_json' => json_encode($result,
+            JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_PRESERVE_ZERO_FRACTION, 64)];
+    } catch (InvalidArgumentException) {
         $error = 'Ungültige Tool-Argumente.';
     } catch (Throwable $failure) {
         error_log('Chat1 tool failed: ' . get_class($failure));
         $error = 'Tool konnte nicht ausgeführt werden.';
     }
-    return ['status' => 'error', 'content' => json_encode(['error' => $error], JSON_THROW_ON_ERROR), 'detail' => $error];
+    return ['status' => 'error', 'result_json' => json_encode(['error' => $error], JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE)];
+}
+
+/** Older chat files only recorded display details, not the original JSON pair. */
+function legacyToolActivity(array $activity): array
+{
+    $detail = $activity['detail'] ?? null;
+    $arguments = 'null';
+    if ($activity['status'] === 'error') {
+        $detail = ['error' => $detail];
+    } elseif ($activity['name'] === 'get_current_datetime') {
+        $arguments = '{}';
+        if (is_string($detail)) {
+            $detail = ['datetime' => $detail, 'timezone' => null];
+        }
+    }
+    return $activity + ['arguments_json' => $arguments, 'result_json' => json_encode($detail,
+        JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES)];
 }
 
 /** One assistant reply may take several model rounds. Only its final text and public activity persist. */
@@ -112,22 +130,23 @@ function toolConversation(array $payload, array $tools, array $context, callable
         foreach ($calls as $call) {
             $name = $call['function']['name'];
             $tool = $tools[$name];
-            $row = ['step' => count($activity), 'name' => $name, 'label' => $tool['label']];
+            // Store the original JSON strings so a file round-trip cannot turn {} into [].
+            $row = ['step' => count($activity), 'name' => $name, 'label' => $tool['label'],
+                'arguments_json' => $call['function']['arguments']];
             if ($onTool !== null) {
                 $onTool($row + ['status' => 'running']);
             }
             $started = hrtime(true);
-            $output = executeChatTool($tool, $call['function']['arguments'], $context);
+            $row += executeChatTool($tool, $row['arguments_json'], $context);
             $row['duration_ms'] = (hrtime(true) - $started) / 1e6;
-            $row += ['status' => $output['status'], 'detail' => $output['detail']];
             $activity[] = $row;
             if ($onTool !== null) {
                 $onTool($row);
             }
             if ($responses) {
-                $payload['input'][] = ['type' => 'function_call_output', 'call_id' => $call['id'], 'output' => $output['content']];
+                $payload['input'][] = ['type' => 'function_call_output', 'call_id' => $call['id'], 'output' => $row['result_json']];
             } else {
-                $payload['messages'][] = ['role' => 'tool', 'tool_call_id' => $call['id'], 'content' => $output['content']];
+                $payload['messages'][] = ['role' => 'tool', 'tool_call_id' => $call['id'], 'content' => $row['result_json']];
             }
         }
         if (trim($reply['content']) !== '') {

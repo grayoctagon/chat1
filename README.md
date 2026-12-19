@@ -53,11 +53,15 @@ Chat1 sendet den aktiven Prompt als Nachricht mit der Rolle `system` vor dem Cha
 
 Unter **Einstellungen → Personas → Bearbeiten → Tools** lässt sich **Datum und Uhrzeit** aktivieren. Speichere die Persona und weise sie einem Agenten mit Tool-Unterstützung zu. Frage zum Test etwa „Wie spät ist es jetzt bei mir?“. Das Modell entscheidet, ob es ein Tool aufruft. Ohne aktive Tools sendet Chat1 keine Tool-Parameter.
 
-Das rein lesende Tool `get_current_datetime` verwendet die Serveruhr und die Zeitzone des fragenden Browsers. Fehlt sie oder ist sie ungültig, gilt die Projektzeitzone. Das Modell erhält den ISO-8601-Zeitpunkt mit UTC-Offset, nicht den Ortsnamen.
+Das rein lesende Tool `get_current_datetime` verwendet die Serveruhr und die Zeitzone des fragenden Browsers. Fehlt sie oder ist sie ungültig, gilt die Projektzeitzone. Das Ergebnis enthält den ISO-8601-Zeitpunkt mit UTC-Offset (`datetime`) und den Namen der verwendeten Zeitzone (`timezone`).
 
-Die aufklappbare Zeile im Chat zeigt Status und Laufzeit des Tools. Aufgeklappt erscheinen `tool`, `arguments` und `result` als JSON. Beim Uhrzeit-Tool enthält das Ergebnis auch den Zeitzonennamen. Diese Details sehen alle, die die Antwort lesen dürfen, auch über Freigabelinks. Ältere Aufrufe ohne gespeicherte Zeitzone zeigen dafür `null`.
+Die aufklappbare Zeile im Chat zeigt Status und Laufzeit. Das JSON enthält den Tool-Namen, die vom Modell übergebenen Argumente und genau das Ergebnis, das Chat1 an das Modell zurückgibt. Nur die Einrückung dient der Lesbarkeit. Ungültiges JSON in den Argumenten erscheint als Originaltext. Für ältere Aufrufe bleiben die damals gespeicherten Details sichtbar; fehlende Zeitzonennamen erscheinen als `null`.
 
-Chat1 setzt bei Chat Completions gestreamte Aufrufe nach Index zusammen und übernimmt bei Responses die Aufrufe aus dem abgeschlossenen Ergebnis. Chat1 prüft die Aufrufe gegen die Tool-Auswahl der Persona und gibt die Ergebnisse mit der jeweiligen Aufruf-ID an das Modell zurück. Pro Agentenantwort sind höchstens drei Tool-Runden mit insgesamt sechs Aufrufen möglich. Auch Antworten ohne Streaming werden unterstützt. Neue Tools werden in `app/tools.php` registriert; jeder Handler prüft seine Argumente und legt separat fest, welche Details im Chat erscheinen. Rohe Aufrufdaten werden nicht als Chatnachrichten gespeichert.
+**Sichtbarkeit:** Argumente und Ergebnis sind für das Modell und alle Leser der jeweiligen Antwort sichtbar, auch über Freigabelinks. Zugangsdaten und interne Informationen gehören weder in die Argumente noch in den Rückgabewert.
+
+Chat1 setzt bei Chat Completions gestreamte Aufrufe nach Index zusammen und übernimmt bei Responses die Aufrufe aus dem abgeschlossenen Ergebnis. Chat1 prüft die Aufrufe gegen die Tool-Auswahl der Persona und gibt die Ergebnisse mit der jeweiligen Aufruf-ID an das Modell zurück. Pro Agentenantwort sind höchstens drei Tool-Runden mit insgesamt sechs Aufrufen möglich. Auch Antworten ohne Streaming werden unterstützt.
+
+**Neue Tools:** In `app/tools.php` registrieren, im Handler die Argumente prüfen und einen JSON-kompatiblen Wert zurückgeben. Chat1 serialisiert das Ergebnis einmal und verwendet es für beide Protokolle sowie für die Anzeige. Die Originalargumente und das Ergebnis liegen als JSON-Strings in `tool_activity` der Antwort, damit etwa `{}` und `[]` auch nach dem Neuladen unterscheidbar bleiben. Eine eigene Darstellung pro Tool ist nicht nötig.
 
 ### Owner, Freigaben und Gäste
 
