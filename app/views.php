@@ -71,7 +71,8 @@ function loginPage(string $csrf, ?string $error): void
 }
 
 function chatPage(array $user, string $csrf, array $agents, array $list, ?array $chat, bool $settings,
-    ?array $edit, array $config, ?string $error, ?string $notice, ?array $access, ?string $newLink, ?string $accessTab): void
+    ?array $edit, array $config, ?string $error, ?string $notice, ?array $access, ?string $newLink, ?string $accessTab,
+    array $personas = [], ?array $editPersona = null): void
 {
     $availableAgents = array_values(array_filter($agents, static fn(array $agent): bool => agentAvailableForNewChat($agent, $config)));
     $newChatTitle = $availableAgents ? 'Neuer Chat mit ' . $availableAgents[0]['nickname'] : 'Neuer Chat ohne Agent';
@@ -140,7 +141,7 @@ function chatPage(array $user, string $csrf, array $agents, array $list, ?array 
                         <p class="feedback password-warning" role="alert">⚠️ Unsicheres Passwort: Sie verwenden das Standardpasswort, bitte ändern Sie es jetzt! ⚠️</p>
                     <?php endif; ?>
                     <?php feedback($error, $notice); ?>
-                    <?php settingsContent($user, $csrf, $agents, $edit, $config); ?>
+                    <?php settingsContent($user, $csrf, $agents, $edit, $config, $personas, $editPersona); ?>
                 </div>
             <?php elseif ($chat !== null): ?>
                 <?php conversation($csrf, $chat, $access, $chat['owner_id'] === $user['id'] ? $agents : agents($chat['owner_id']), $config, $error, '', $newLink, $accessTab); ?>
@@ -409,7 +410,8 @@ function historyLimitLabel(?string $value, DateTimeZone $timezone): string
     return $value === null ? 'Offen' : (new DateTimeImmutable($value))->setTimezone($timezone)->format('d.m.Y H:i');
 }
 
-function settingsContent(array $user, string $csrf, array $agents, ?array $edit, array $config): void
+function settingsContent(array $user, string $csrf, array $agents, ?array $edit, array $config,
+    array $personas, ?array $editPersona): void
 {
     ?>
     <section id="profile" class="panel">
@@ -421,8 +423,10 @@ function settingsContent(array $user, string $csrf, array $agents, ?array $edit,
             <button class="primary">Profil speichern</button>
         </form>
     </section>
-    <?php agentList($csrf, $agents, $config); ?>
-    <?php if ($edit !== null) agentEditor($csrf, $edit, $config); ?>
+    <?php agentList($csrf, $agents, $config, $personas); ?>
+    <?php if ($edit !== null) agentEditor($csrf, $edit, $config, $personas); ?>
+    <?php personaList($csrf, $personas, $agents); ?>
+    <?php if ($editPersona !== null) personaEditor($csrf, $editPersona); ?>
     <section class="panel" id="password">
         <h2>Passwort ändern</h2>
         <p class="hint">Neues Passwort: <?= PASSWORD_MIN_BYTES ?>–<?= PASSWORD_MAX_BYTES ?> UTF-8-Bytes.</p>
@@ -439,7 +443,76 @@ function settingsContent(array $user, string $csrf, array $agents, ?array $edit,
     <?php
 }
 
-function agentList(string $csrf, array $agents, array $config): void
+function personaList(string $csrf, array $personas, array $agents): void
+{
+    $assigned = [];
+    foreach ($agents as $agent) {
+        if (isset($agent['persona_id'])) {
+            $assigned[$agent['persona_id']][] = $agent['nickname'] !== '' ? $agent['nickname'] : 'Agent ohne Namen';
+        }
+    }
+    ?>
+    <section id="personas" class="panel">
+        <header class="panel-header">
+            <h2>Personas</h2>
+            <a class="button primary" href="./?view=settings&amp;persona=new#persona-form">Persona hinzufügen</a>
+        </header>
+        <?php if (!$personas): ?>
+            <p class="hint">Mit einer Persona kannst du denselben Systemprompt für mehrere Agenten verwenden.</p>
+        <?php else: ?>
+            <div class="agent-table-wrap">
+                <table class="agent-table persona-table" aria-label="Deine Personas">
+                    <thead><tr><th scope="col">Name</th><th scope="col">Agenten</th><th scope="col">Aktionen</th></tr></thead>
+                    <tbody>
+                        <?php foreach ($personas as $persona): ?>
+                            <tr>
+                                <th scope="row">
+                                    <?= e($persona['name']) ?>
+                                    <?php if ($persona['description'] !== ''): ?>
+                                        <p class="hint"><?= e($persona['description']) ?></p>
+                                    <?php endif; ?>
+                                </th>
+                                <td><?= e(implode(', ', $assigned[$persona['id']] ?? ['–'])) ?></td>
+                                <td>
+                                    <div class="agent-actions">
+                                        <a href="./?view=settings&amp;persona=<?= e($persona['id']) ?>#persona-form">Bearbeiten</a>
+                                        <form action="./" method="post" data-confirm="Persona „<?= e($persona['name']) ?>“ löschen? Die zugeordneten Agenten bleiben mit ihren eigenen Systemprompts erhalten.">
+                                            <?php actionFields($csrf, 'delete_persona'); ?>
+                                            <input type="hidden" name="persona_id" value="<?= e($persona['id']) ?>">
+                                            <button class="quiet">Löschen</button>
+                                        </form>
+                                    </div>
+                                </td>
+                            </tr>
+                        <?php endforeach; ?>
+                    </tbody>
+                </table>
+            </div>
+        <?php endif; ?>
+    </section>
+    <?php
+}
+
+function personaEditor(string $csrf, array $persona): void
+{
+    ?>
+    <section class="panel agent-editor" id="persona-form">
+        <h2><?= $persona['id'] === 'new' ? 'Neue Persona' : 'Persona bearbeiten' ?></h2>
+        <form action="./" method="post" enctype="multipart/form-data" class="stack">
+            <?php actionFields($csrf, 'save_persona'); ?>
+            <input type="hidden" name="persona_id" value="<?= e($persona['id']) ?>">
+            <label>Name<input name="name" required maxlength="80" value="<?= e($persona['name']) ?>"></label>
+            <label>Beschreibung (optional)<input name="description" maxlength="500" value="<?= e($persona['description']) ?>"></label>
+            <p class="hint">Name und Beschreibung dienen nur der Übersicht und werden nicht an das Modell gesendet.</p>
+            <label>Systemprompt<textarea name="system_prompt" rows="7" maxlength="12000"><?= e($persona['system_prompt']) ?></textarea></label>
+            <p class="hint">Änderungen gelten ab der nächsten Anfrage für alle zugeordneten Agenten, auch in bestehenden Chats.</p>
+            <div class="actions"><button class="primary">Persona speichern</button><a href="./?view=settings#personas">Abbrechen</a></div>
+        </form>
+    </section>
+    <?php
+}
+
+function agentList(string $csrf, array $agents, array $config, array $personas): void
 {
     ?>
     <section id="agents" class="panel">
@@ -459,7 +532,12 @@ function agentList(string $csrf, array $agents, array $config): void
                     <tbody>
                         <?php foreach ($agents as $agent): ?>
                             <tr>
-                                <th scope="row"><?= e($agent['nickname'] !== '' ? $agent['nickname'] : 'Agent ohne Namen') ?></th>
+                                <th scope="row">
+                                    <?= e($agent['nickname'] !== '' ? $agent['nickname'] : 'Agent ohne Namen') ?>
+                                    <?php if (isset($personas[$agent['persona_id'] ?? ''])): ?>
+                                        <p class="hint">Persona: <?= e($personas[$agent['persona_id']]['name']) ?></p>
+                                    <?php endif; ?>
+                                </th>
                                 <td><?= e($agent['model'] !== '' ? $agent['model'] : '–') ?></td>
                                 <td><?= agentAvailableForNewChat($agent, $config) ? 'Einsatzbereit' : 'Entwurf' ?></td>
                                 <td>
@@ -482,9 +560,10 @@ function agentList(string $csrf, array $agents, array $config): void
     <?php
 }
 
-function agentEditor(string $csrf, array $agent, array $config): void
+function agentEditor(string $csrf, array $agent, array $config, array $personas): void
 {
     $problems = agentProblems($agent, $config);
+    $hasPersona = isset($personas[$agent['persona_id'] ?? '']);
     $suggestedEndpoints = array_unique([
         'https://api.openai.com/v1/chat/completions',
         ...($config['allowed_agent_endpoints'] ?? []),
@@ -492,7 +571,7 @@ function agentEditor(string $csrf, array $agent, array $config): void
     ?>
     <section class="panel agent-editor" id="agent-form">
         <h2>Agent bearbeiten</h2>
-        <form action="./" method="post" class="stack" novalidate>
+        <form action="./" method="post" enctype="multipart/form-data" class="stack" novalidate>
             <?php actionFields($csrf, 'save_agent'); ?>
             <input type="hidden" name="agent_id" value="<?= e($agent['id']) ?>">
             <label class="check"><input type="checkbox" name="is_draft" value="1"<?= !agentAvailableForNewChat($agent, $config) ? ' checked' : '' ?>>Ist Entwurf</label>
@@ -536,6 +615,17 @@ function agentEditor(string $csrf, array $agent, array $config): void
                     <input aria-label="Maximale Antwort-Tokens" name="max_tokens" inputmode="numeric" maxlength="8" value="<?= e((string) ($agent['max_tokens'] ?? 2048)) ?>">
                 </div>
             </div>
+            <label>Persona
+                <select name="persona_id">
+                    <option value="">Ohne Persona</option>
+                    <?php foreach ($personas as $persona): ?>
+                        <option value="<?= e($persona['id']) ?>"<?= ($agent['persona_id'] ?? null) === $persona['id'] ? ' selected' : '' ?>><?= e($persona['name']) ?></option>
+                    <?php endforeach; ?>
+                </select>
+            </label>
+            <label<?= $hasPersona ? ' hidden' : '' ?>>Eigener Systemprompt (optional)
+                <textarea name="system_prompt" rows="5" maxlength="12000"<?= $hasPersona ? ' disabled' : '' ?>><?= e($agent['system_prompt'] ?? '') ?></textarea>
+            </label>
             <div class="actions"><button class="primary">Agent speichern</button><a href="./?view=settings#agents">Schließen</a></div>
         </form>
         <dialog id="agent-models" class="model-dialog" aria-labelledby="agent-models-heading">

@@ -12,6 +12,7 @@ header('Referrer-Policy: no-referrer');
 header("Content-Security-Policy: default-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'");
 require __DIR__ . '/app/storage.php';
 require __DIR__ . '/app/auth.php';
+require __DIR__ . '/app/personas.php';
 require __DIR__ . '/app/agents.php';
 require __DIR__ . '/app/permissions.php';
 require __DIR__ . '/app/chats.php';
@@ -83,6 +84,7 @@ try {
     $notice = null;
     $error = null;
     $accessTab = null;
+    $editPersona = null;
     try {
         if ($method === 'POST') {
             if ((int) ($_SERVER['CONTENT_LENGTH'] ?? 0) > 65536) {
@@ -118,6 +120,15 @@ try {
                     $settings = true;
                     changePassword($user);
                     redirect('?view=settings&saved=password');
+                case 'save_persona':
+                    $settings = true;
+                    $editPersona = personaInput();
+                    savePersona($user['id'], $editPersona);
+                    redirect('?view=settings&saved=persona#personas');
+                case 'delete_persona':
+                    $settings = true;
+                    deletePersona($user['id'], field('persona_id', 32));
+                    redirect('?view=settings&saved=persona_removed#personas');
                 case 'create_agent':
                     $settings = true;
                     $agentId = createAgent($user['id']);
@@ -183,6 +194,7 @@ try {
         if ($settings && $user !== null) {
             $notice = match ($_GET['saved'] ?? '') {
                 'profile' => 'Profil gespeichert.', 'password' => 'Passwort geändert.',
+                'persona' => 'Persona gespeichert.', 'persona_removed' => 'Persona entfernt.',
                 'agent' => 'Agent gespeichert.', 'removed' => 'Agent entfernt.', default => null,
             };
         }
@@ -245,10 +257,17 @@ try {
         loginPage($csrf, $error);
         exit;
     }
-    $ownedAgents = agents($user['id']);
+    $preferences = userSettings($user['id']);
+    $ownedAgents = $preferences['agents'] ?? [];
+    $personas = array_column($preferences['personas'] ?? [], null, 'id');
+    if ($settings && is_string($_GET['persona'] ?? null) && $editPersona === null) {
+        $editPersona = $_GET['persona'] === 'new'
+            ? ['id' => 'new', 'name' => '', 'description' => '', 'system_prompt' => '']
+            : ($personas[$_GET['persona']] ?? null);
+    }
     $edit = is_string($_GET['agent'] ?? null) ? findAgent($ownedAgents, $_GET['agent']) : null;
     chatPage($user, $csrf, $ownedAgents, listChats($user), $chat, $settings, $edit,
-        $config, $error, $notice, $access, $newLink, $accessTab);
+        $config, $error, $notice, $access, $newLink, $accessTab, $personas, $editPersona);
 } catch (Throwable $failure) {
     error_log('Chat1 request failed: ' . get_class($failure) . ' at ' . basename($failure->getFile()) . ':' . $failure->getLine());
     http_response_code(500);

@@ -87,6 +87,24 @@ function initializeUser(string $id): void
     });
 }
 
+function userSettings(string $user): array
+{
+    return readJson(userDir($user) . '/user-settings.json')['settings'] ?? [];
+}
+
+// Agents and personas share one file. Validate references and update both under the same lock.
+function updateUserSettings(string $user, callable $update): void
+{
+    $dir = userDir($user);
+    locked($dir . '/settings.lock', static function () use ($dir, $update): void {
+        $file = $dir . '/user-settings.json';
+        $data = readJson($file);
+        $data['settings'] ??= [];
+        $update($data['settings']);
+        writeJson($file, $data);
+    });
+}
+
 function field(string $name, int $max = 4096): string
 {
     $value = $_POST[$name] ?? '';

@@ -219,7 +219,10 @@ function sendTurn(?array $account, string $owner, string $chatId, string $share,
         if (!$access['write']) {
             throw new Problem('Diese Freigabe erlaubt nur Lesen.', 403);
         }
-        $agentList = agents($owner);
+        // Use the chat owner's settings, even when a guest triggers a reply.
+        $preferences = userSettings($owner);
+        $agentList = $preferences['agents'] ?? [];
+        $personas = array_column($preferences['personas'] ?? [], null, 'id');
         $messageIndex = array_search($turn, array_column($chat['messages'], 'id'), true);
         if ($retry) {
             $message = $messageIndex !== false ? $chat['messages'][$messageIndex] : null;
@@ -288,7 +291,7 @@ function sendTurn(?array $account, string $owner, string $chatId, string $share,
                     $emit($event);
                 };
             }
-            $answer = complete($agent, replyContext($chat, $access, $turn, $agentId), $config, $onDelta);
+            $answer = complete($agent, replyContext($chat, $access, $turn, $agentId), $config, $onDelta, $personas);
             $chat['messages'][] = ['id' => bin2hex(random_bytes(16)), 'role' => 'assistant', 'author_id' => $agentId,
                 'nickname' => $agent['nickname'], 'content' => $answer, 'created_at' => chatTime(), 'reply_to' => $turn];
             $chat['updated_at'] = $chat['messages'][array_key_last($chat['messages'])]['created_at'];

@@ -4,7 +4,7 @@ if (!defined('CHAT1')) { http_response_code(404); exit; }
 
 function agents(string $user): array
 {
-    return readJson(userDir($user) . '/user-settings.json')['settings']['agents'] ?? [];
+    return userSettings($user)['agents'] ?? [];
 }
 
 function findAgent(array $agents, string $id): ?array
@@ -256,14 +256,14 @@ function agentAvailableForNewChat(array $agent, array $config): bool
 function createAgent(string $user): string
 {
     $id = bin2hex(random_bytes(16));
-    updateAgents($user, static function (array $agents) use ($id): array {
-        if (count($agents) >= 30) {
+    updateUserSettings($user, static function (array &$settings) use ($id): void {
+        if (count($settings['agents'] ?? []) >= 30) {
             throw new Problem('Es sind höchstens 30 Agenten pro Konto möglich.', 422);
         }
-        $agents[] = ['id' => $id, 'is_draft' => true, 'protocol' => 'openai',
+        $settings['agents'][] = ['id' => $id, 'is_draft' => true, 'protocol' => 'openai',
             'nickname' => '', 'endpoint' => '', 'model' => '', 'api_token' => '',
+            'persona_id' => null, 'system_prompt' => '',
             'reasoning_effort' => null, 'max_tokens' => null];
-        return $agents;
     });
     return $id;
 }
@@ -279,17 +279,29 @@ function saveAgent(string $user, string $id, array $config): void
         'model' => trim(field('model', 160)),
         'reasoning_effort' => field('thinking_enabled') === '1' ? field('reasoning_effort', 12) : null,
         'max_tokens' => $limit === null ? null : (tokenLimit($limit) ?: $limit)];
-    updateAgents($user, static function (array $agents) use ($settings, $token, $clearToken, $keepDraft, $config): array {
-        foreach ($agents as &$agent) {
+    $personaId = isset($_POST['persona_id']) ? field('persona_id', 32) : null;
+    updateUserSettings($user, static function (array &$preferences) use (
+        $settings, $token, $clearToken, $keepDraft, $config, $personaId
+    ): void {
+        foreach ($preferences['agents'] ?? [] as $key => $agent) {
             if ($agent['id'] !== $settings['id']) {
                 continue;
             }
+            // An older form may not contain the new fields; an explicit empty value clears one.
+            $selected = $personaId ?? $agent['persona_id'] ?? '';
+            if ($selected !== '' && !in_array($selected, array_column($preferences['personas'] ?? [], 'id'), true)) {
+                throw new Problem('Die gewählte Persona ist nicht mehr verfügbar. Bitte erneut auswählen.', 422);
+            }
+            $settings['persona_id'] = $selected === '' ? null : $selected;
+            // Keep the inactive prompt intact, even if an old form submits both fields.
+            $settings['system_prompt'] = $selected === '' && isset($_POST['system_prompt'])
+                ? promptInput() : ($agent['system_prompt'] ?? '');
             // Never reuse a stored credential at a changed endpoint.
             $settings['api_token'] = $token !== '' ? $token
                 : ($agent['endpoint'] === $settings['endpoint'] && !$clearToken ? $agent['api_token'] : '');
             $settings['is_draft'] = $keepDraft || agentProblems($settings, $config) !== [];
-            $agent = $settings;
-            return $agents;
+            $preferences['agents'][$key] = $settings;
+            return;
         }
         throw new Problem('Agent nicht gefunden.', 404);
     });
@@ -297,27 +309,17 @@ function saveAgent(string $user, string $id, array $config): void
 
 function deleteAgent(string $user, string $id): void
 {
-    updateAgents($user, static function (array $agents) use ($id): array {
+    updateUserSettings($user, static function (array &$settings) use ($id): void {
+        $agents = $settings['agents'] ?? [];
         $remaining = array_filter($agents, static fn(array $agent): bool => $agent['id'] !== $id);
         if (count($remaining) === count($agents)) {
             throw new Problem('Agent nicht gefunden.', 404);
         }
-        return array_values($remaining);
+        $settings['agents'] = array_values($remaining);
     });
 }
 
-function updateAgents(string $user, callable $update): void
-{
-    $dir = userDir($user);
-    locked($dir . '/settings.lock', static function () use ($dir, $update): void {
-        $file = $dir . '/user-settings.json';
-        $data = readJson($file);
-        $data['settings']['agents'] = $update($data['settings']['agents'] ?? []);
-        writeJson($file, $data);
-    });
-}
-
-function complete(array $agent, array $messages, array $config, ?callable $onDelta = null): string
+function complete(array $agent, array $messages, array $config, ?callable $onDelta = null, array $personas = []): string
 {
     if (agentProblems($agent, $config) !== []) {
         throw new Problem('Die Einstellungen dieses Agenten sind nicht vollständig oder nicht freigegeben.', 422);
@@ -330,6 +332,11 @@ function complete(array $agent, array $messages, array $config, ?callable $onDel
             break;
         }
         $context[] = ['role' => $message['role'], 'content' => $message['content']];
+    }
+    // The prompt is not a chat message; keep it outside the rolling history window.
+    $prompt = agentSystemPrompt($agent, $personas);
+    if ($prompt !== '') {
+        $context[] = ['role' => 'system', 'content' => $prompt];
     }
     $endpoint = modelEndpoint($agent['endpoint'], $config);
     $payload = ['model' => $agent['model'], 'messages' => array_reverse($context), 'stream' => $onDelta !== null];

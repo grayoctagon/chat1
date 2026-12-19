@@ -450,6 +450,19 @@ for (const form of document.querySelectorAll('form[data-confirm]')) {
 }
 if (timeline?.querySelector('.message') && !accessDialog?.open) scrollToChatEnd();
 
+const personaSelect = document.querySelector('#agent-form select[name="persona_id"]');
+if (personaSelect) {
+    const ownPrompt = personaSelect.form.elements.namedItem('system_prompt');
+    const syncPrompt = () => {
+        const hasPersona = personaSelect.value !== '';
+        ownPrompt.closest('label').hidden = hasPersona;
+        ownPrompt.disabled = hasPersona;
+    };
+    personaSelect.addEventListener('change', syncPrompt);
+    window.addEventListener('pageshow', syncPrompt);
+    syncPrompt();
+}
+
 const modelInfo = document.querySelector('[data-model-info]');
 const modelDialog = document.querySelector('#agent-models');
 if (modelInfo && typeof modelDialog?.showModal === 'function') {

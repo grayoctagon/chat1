@@ -118,6 +118,10 @@ h3 { font-size: 1rem; }
 .agent-table th, .agent-table td { padding: .55rem .65rem; border-bottom: 1px solid var(--line); vertical-align: middle; overflow-wrap: anywhere; }
 .agent-table thead th { background: #e2e2e2; font-size: .9rem; white-space: nowrap; }
 .agent-table td:nth-child(3) { white-space: nowrap; }
+.agent-table .hint { font-weight: 400; }
+.persona-table td:last-child { width: 1%; }
+.agent-editor .stack, .agent-editor label { min-width: 0; }
+.agent-editor .stack { grid-template-columns: minmax(0, 1fr); }
 .agent-actions { display: flex; flex-wrap: wrap; align-items: center; gap: .2rem .8rem; }
 .agent-editor { background: #fff; }
 .share-dialog { position: fixed; inset: 0; margin: auto; width: min(calc(100% - 2rem), 52rem); max-height: 88vh; max-height: 88dvh; padding: clamp(.85rem, 3vw, 1.5rem); overflow: auto; border: 1px solid #929292; background: var(--paper); color: inherit; box-shadow: 0 .75rem 2rem #0003; }

@@ -33,6 +33,17 @@ In der Agententabelle kann man Agenten bearbeiten oder löschen. **Agent hinzuf�
 
 Das **ℹ️** neben **Modell** fragt die zum eingegebenen Endpunkt gehörende `/models`-Liste ab, ohne den Agenten zu speichern. Tokenpreise werden angezeigt, wenn der Anbieter sie mitliefert. Für die offizielle OpenAI-API sind Standard-Listenpreise ausgewählter Modelle hinterlegt und mit ihrem Stand gekennzeichnet; OpenAIs `/models` liefert selbst keine Preise.
 
+### Personas und Systemprompts
+
+Unter **Einstellungen → Personas** kannst du einen Systemprompt anlegen und für mehrere Agenten verwenden. Name und Beschreibung dienen nur der Übersicht. Unter **Agenten → Bearbeiten** wählst du aus, welcher Systemprompt gilt:
+
+- **Ohne Persona:** Das Feld für den eigenen Systemprompt des Agenten ist sichtbar.
+- **Mit Persona:** Nur der Systemprompt der Persona gilt. Der eigene Prompt bleibt gespeichert und wird erst wieder angezeigt und verwendet, wenn du „Ohne Persona“ auswählst.
+
+Chat1 sendet den aktiven Prompt als Nachricht mit der Rolle `system` vor dem Chatverlauf. Ist er leer, entfällt die Systemnachricht. Die Prompts werden nie kombiniert.
+
+Änderungen gelten ab der nächsten Anfrage, auch in bestehenden Chats. Beim Löschen einer Persona bleiben die Agenten und ihre eigenen Systemprompts erhalten. Die Prompts stehen in der `user-settings.json` des Owners, nicht im Chatverlauf. Da das Modell sie erhält und in Antworten wiedergeben kann, gehören keine Geheimnisse hinein.
+
 ### Owner, Freigaben und Gäste
 
 Jeder Chat gehört genau einem Plattformkonto (**Owner**) und liegt einmalig in `data/users/<owner-id>/chats/`. Über **Teilen 📤** öffnet der Owner den Dialog **Teilnehmer und Freigaben**. Dort kann er Plattformkonten per Benutzername hinzufügen oder entfernen, eigene KI-Agenten hinzufügen sowie Freigabelinks erstellen, erneut kopieren oder widerrufen. Eingeladene Plattformkonten finden den Chat in ihrer Seitenleiste. Freigaben verweisen auf den bestehenden Chat; es entstehen keine Kopien.
