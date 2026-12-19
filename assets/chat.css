@@ -103,6 +103,11 @@ h3 { font-size: 1rem; }
 .message time { opacity: 0; color: var(--muted); font-size: .75rem; font-variant-numeric: tabular-nums; text-align: right; user-select: text; }
 .conversation:not(.using-touch) .message:hover time, .message.is-tapped time { opacity: 1; }
 .message div { grid-column: 1 / -1; white-space: pre-wrap; overflow-wrap: anywhere; }
+.tool-call { grid-column: 1 / -1; background: #f3f3f3; color: #444; font-size: .85rem; overflow-wrap: anywhere; }
+.tool-call summary { cursor: pointer; padding: .45rem .65rem; }
+.tool-call code { display: block; padding: 0 .65rem .5rem; }
+.persona-tools { min-width: 0; border: 1px solid var(--line); padding: .65rem; }
+.persona-tools legend { font-weight: 600; font-size: .92rem; }
 .composer { border-top: 1px solid var(--line); margin-top: 1.4rem; padding-top: .9rem; }
 .composer button { justify-self: end; }
 .settings { padding-block: 1.8rem; }

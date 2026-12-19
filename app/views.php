@@ -205,6 +205,12 @@ function conversation(string $csrf, array $chat, array $access, array $agents, a
                 <article class="message <?= $message['role'] === 'user' ? 'message-user' : '' ?>">
                     <h2><?= e(chatMessageNickname($chat, $message)) ?></h2>
                     <time datetime="<?= e($message['created_at']) ?>"><?= e($message['created_at']) ?></time>
+                    <?php foreach ($message['tool_activity'] ?? [] as $activity): ?>
+                        <details class="tool-call">
+                            <summary>Tool: <?= e($activity['label']) ?> · <?= $activity['status'] === 'done' ? 'erledigt' : 'fehlgeschlagen' ?></summary>
+                            <code><?= e($activity['name']) ?><br><?= e($activity['detail']) ?></code>
+                        </details>
+                    <?php endforeach; ?>
                     <div><?= e($message['content']) ?></div>
                 </article>
             <?php endforeach; ?>
@@ -225,6 +231,7 @@ function conversation(string $csrf, array $chat, array $access, array $agents, a
                     <?php actionFields($csrf, $pending === null ? 'send' : 'retry'); ?>
                     <?php chatReferenceFields($chat, $share); ?>
                     <input type="hidden" name="turn_id" value="<?= e($pending ?? bin2hex(random_bytes(16))) ?>">
+                    <input type="hidden" name="timezone" value="">
                     <label<?= $pending !== null ? ' hidden' : '' ?>>Nachricht<textarea required name="message" rows="3"
                         maxlength="12000" placeholder="Nachricht schreiben"<?= $pending !== null ? ' disabled' : '' ?>></textarea></label>
                     <button class="primary"><?= $pending === null ? 'Senden' : 'Antwort erneut versuchen' ?></button>
@@ -506,6 +513,16 @@ function personaEditor(string $csrf, array $persona): void
             <p class="hint">Name und Beschreibung dienen nur der Übersicht und werden nicht an das Modell gesendet.</p>
             <label>Systemprompt<textarea name="system_prompt" rows="7" maxlength="12000"><?= e($persona['system_prompt']) ?></textarea></label>
             <p class="hint">Änderungen gelten ab der nächsten Anfrage für alle zugeordneten Agenten, auch in bestehenden Chats.</p>
+            <fieldset class="persona-tools">
+                <legend>Tools</legend>
+                <input type="hidden" name="tools_present" value="1">
+                <?php foreach (toolCatalog() as $name => $tool): ?>
+                    <label class="check">
+                        <input type="checkbox" name="tools[]" value="<?= e($name) ?>"<?= in_array($name, $persona['tools'] ?? [], true) ? ' checked' : '' ?>>
+                        <?= e($tool['label']) ?>
+                    </label>
+                <?php endforeach; ?>
+            </fieldset>
             <div class="actions"><button class="primary">Persona speichern</button><a href="./?view=settings#personas">Abbrechen</a></div>
         </form>
     </section>
@@ -565,7 +582,7 @@ function agentEditor(string $csrf, array $agent, array $config, array $personas)
     $problems = agentProblems($agent, $config);
     $hasPersona = isset($personas[$agent['persona_id'] ?? '']);
     $suggestedEndpoints = array_unique([
-        'https://api.openai.com/v1/chat/completions',
+        OPENAI_ENDPOINTS[$agent['protocol']] ?? OPENAI_ENDPOINTS['openai'],
         ...($config['allowed_agent_endpoints'] ?? []),
     ]);
     ?>
@@ -589,7 +606,13 @@ function agentEditor(string $csrf, array $agent, array $config, array $personas)
                     </div>
                     <input id="agent-model" name="model" maxlength="160" value="<?= e($agent['model']) ?>">
                 </div>
-                <label>Protokoll<select name="protocol"><option value="openai">OpenAI-kompatible API</option></select></label>
+                <label>Protokoll
+                    <select name="protocol">
+                        <?php foreach (['openai' => 'OpenAI – Chat Completions', 'responses' => 'OpenAI – Responses API'] as $key => $label): ?>
+                            <option value="<?= $key ?>" data-endpoint="<?= e(OPENAI_ENDPOINTS[$key]) ?>"<?= $agent['protocol'] === $key ? ' selected' : '' ?>><?= e($label) ?></option>
+                        <?php endforeach; ?>
+                    </select>
+                </label>
                 <label>Endpunkt-URL<input name="endpoint" inputmode="url" list="endpoints" maxlength="1024" value="<?= e($agent['endpoint']) ?>"></label>
                 <datalist id="endpoints">
                     <?php foreach ($suggestedEndpoints as $endpoint): ?>

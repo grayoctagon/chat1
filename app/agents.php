@@ -130,6 +130,17 @@ function modelRequest(array $endpoint, string $token, float $timeout, ?string $p
     return [$status, $result !== false && strlen($result) <= $maxBytes ? $result : null];
 }
 
+const OPENAI_ENDPOINTS = [
+    'openai' => 'https://api.openai.com/v1/chat/completions',
+    'responses' => 'https://api.openai.com/v1/responses',
+];
+
+function canKeepAgentToken(string $old, string $new): bool
+{
+    // A protocol change does not authorize sending a key to another provider or arbitrary path.
+    return $old === $new || (in_array($old, OPENAI_ENDPOINTS, true) && in_array($new, OPENAI_ENDPOINTS, true));
+}
+
 function discoverAgentModels(string $user, array $config): array
 {
     $agent = findAgent(agents($user), field('agent_id', 32));
@@ -145,14 +156,14 @@ function discoverAgentModels(string $user, array $config): array
     // Validate the configured chat URL first, then change only its final route.
     // This also permits /models on a trusted local server without widening its allowlist.
     [$path, $query] = array_pad(explode('?', $endpoint['path'], 2), 2, null);
-    $modelsPath = preg_replace('~/chat/completions/?$~D', '/models', $path, 1, $replacements);
+    $modelsPath = preg_replace('~/(?:chat/completions|responses)/?$~D', '/models', $path, 1, $replacements);
     if ($replacements !== 1) {
-        throw new Problem('Aus dieser URL lässt sich keine Modellliste ableiten. Die URL sollte auf /chat/completions enden.', 422);
+        throw new Problem('Aus dieser URL lässt sich keine Modellliste ableiten. Die URL sollte auf /chat/completions oder /responses enden.', 422);
     }
     $endpoint['path'] = $modelsPath . ($query !== null ? '?' . $query : '');
 
     $token = trim(field('api_token', 2048));
-    if ($token === '' && $agent['endpoint'] === $url && field('clear_token', 1) !== '1') {
+    if ($token === '' && canKeepAgentToken($agent['endpoint'], $url) && field('clear_token', 1) !== '1') {
         $token = $agent['api_token'];
     }
     if (preg_match('/[\x00-\x20\x7f]/', $token)) {
@@ -229,8 +240,8 @@ function agentProblems(array $agent, array $config): array
     if ($agent['nickname'] === '' || $agent['model'] === '' || preg_match('/[\x00-\x1f\x7f]/', $agent['nickname'] . $agent['model'])) {
         $problems[] = 'Nickname und Modell müssen gültig und ausgefüllt sein.';
     }
-    if ($agent['protocol'] !== 'openai') {
-        $problems[] = 'Bitte das unterstützte Protokoll wählen.';
+    if (!isset(OPENAI_ENDPOINTS[$agent['protocol']])) {
+        $problems[] = 'Bitte ein unterstütztes Protokoll wählen.';
     }
     if (modelEndpoint($agent['endpoint'], $config) === null) {
         $problems[] = 'Bitte eine öffentliche HTTPS-Endpunkt-URL oder einen eingetragenen lokalen Endpunkt angeben.';
@@ -296,9 +307,8 @@ function saveAgent(string $user, string $id, array $config): void
             // Keep the inactive prompt intact, even if an old form submits both fields.
             $settings['system_prompt'] = $selected === '' && isset($_POST['system_prompt'])
                 ? promptInput() : ($agent['system_prompt'] ?? '');
-            // Never reuse a stored credential at a changed endpoint.
             $settings['api_token'] = $token !== '' ? $token
-                : ($agent['endpoint'] === $settings['endpoint'] && !$clearToken ? $agent['api_token'] : '');
+                : (canKeepAgentToken($agent['endpoint'], $settings['endpoint']) && !$clearToken ? $agent['api_token'] : '');
             $settings['is_draft'] = $keepDraft || agentProblems($settings, $config) !== [];
             $preferences['agents'][$key] = $settings;
             return;
@@ -319,7 +329,8 @@ function deleteAgent(string $user, string $id): void
     });
 }
 
-function complete(array $agent, array $messages, array $config, ?callable $onDelta = null, array $personas = []): string
+function complete(array $agent, array $messages, array $config, array $personas, string $timezone,
+    ?callable $onDelta, ?callable $onTool): array
 {
     if (agentProblems($agent, $config) !== []) {
         throw new Problem('Die Einstellungen dieses Agenten sind nicht vollständig oder nicht freigegeben.', 422);
@@ -333,33 +344,40 @@ function complete(array $agent, array $messages, array $config, ?callable $onDel
         }
         $context[] = ['role' => $message['role'], 'content' => $message['content']];
     }
-    // The prompt is not a chat message; keep it outside the rolling history window.
+    $messages = array_reverse($context);
     $prompt = agentSystemPrompt($agent, $personas);
-    if ($prompt !== '') {
-        $context[] = ['role' => 'system', 'content' => $prompt];
-    }
     $endpoint = modelEndpoint($agent['endpoint'], $config);
-    $payload = ['model' => $agent['model'], 'messages' => array_reverse($context), 'stream' => $onDelta !== null];
-    if ($agent['max_tokens'] !== null) {
-        // Keep the legacy parameter for compatible servers; newer OpenAI models reject it.
-        $limitField = $endpoint['host'] === 'api.openai.com' ? 'max_completion_tokens' : 'max_tokens';
-        $payload[$limitField] = (int) $agent['max_tokens'];
+    if ($agent['protocol'] === 'responses') {
+        $payload = responsesPayload($agent, $messages, $prompt, $onDelta !== null);
+    } else {
+        if ($prompt !== '') {
+            array_unshift($messages, ['role' => 'system', 'content' => $prompt]);
+        }
+        $payload = ['model' => $agent['model'], 'messages' => $messages, 'stream' => $onDelta !== null];
+        if ($agent['max_tokens'] !== null) {
+            $limitField = $endpoint['host'] === 'api.openai.com' ? 'max_completion_tokens' : 'max_tokens';
+            $payload[$limitField] = (int) $agent['max_tokens'];
+        }
+        if ($agent['reasoning_effort'] !== null) {
+            $payload['reasoning_effort'] = $agent['reasoning_effort'];
+        }
     }
-    if ($agent['reasoning_effort'] !== null) {
-        $payload['reasoning_effort'] = $agent['reasoning_effort'];
-    }
-    if ($onDelta !== null) {
-        return streamCompletion($endpoint, $agent['api_token'], $payload, $onDelta);
-    }
-    [$status, $result] = modelRequest($endpoint, $agent['api_token'], 40.0, json_encode($payload, JSON_THROW_ON_ERROR));
-    if ($status < 200 || $status >= 300 || $result === null) {
-        throw new Problem('Der Modellserver ist nicht erreichbar oder hat einen Fehler gemeldet. Du kannst dieselbe Nachricht erneut versuchen.', 502);
-    }
-    $response = json_decode($result, true, 64);
-    return completionText($response['choices'][0]['message']['content'] ?? null);
+    $context = ['timezone' => $timezone, 'default_timezone' => $config['timezone'] ?? 'UTC'];
+    $request = static fn(array $body, ?callable $delta): array =>
+        requestModelRound($endpoint, $agent['api_token'], $body, $delta);
+    return toolConversation($payload, agentTools($agent, $personas), $context, $request, $onDelta, $onTool);
 }
 
-function streamCompletion(array $endpoint, string $token, array $payload, callable $onDelta): string
+function requestModelRound(array $endpoint, string $token, array $payload, ?callable $onDelta): array
+{
+    if ($onDelta !== null) {
+        return streamCompletion($endpoint, $token, $payload, $onDelta);
+    }
+    [$status, $result] = modelRequest($endpoint, $token, 40.0, json_encode($payload, JSON_THROW_ON_ERROR));
+    return parseModelResponse($status, json_decode($result ?? '', true, 64), $payload);
+}
+
+function streamCompletion(array $endpoint, string $token, array $payload, callable $onDelta): array
 {
     $request = json_encode($payload, JSON_THROW_ON_ERROR);
     [$status, $stream, $contentType] = openModelResponse($endpoint, $token, 40.0, $request, 'text/event-stream, application/json');
@@ -368,7 +386,8 @@ function streamCompletion(array $endpoint, string $token, array $payload, callab
     }
     try {
         if ($status >= 200 && $status < 300 && $contentType === 'text/event-stream') {
-            return readCompletionStream($stream, $onDelta);
+            return isset($payload['input'])
+                ? readResponsesStream($stream, $onDelta) : readCompletionStream($stream, $onDelta);
         }
         // Some compatible servers return ordinary JSON even when asked to stream.
         $result = stream_get_contents($stream, 1048577);
@@ -382,19 +401,84 @@ function streamCompletion(array $endpoint, string $token, array $payload, callab
         [$status, $result] = modelRequest($endpoint, $token, 40.0, json_encode($payload, JSON_THROW_ON_ERROR));
         $response = json_decode($result ?? '', true, 64);
     }
+    $round = parseModelResponse($status, $response, $payload);
+    if ($round['content'] !== '') {
+        $onDelta($round['content']);
+    }
+    return $round;
+}
+
+function parseModelResponse(int $status, mixed $response, array $payload): array
+{
+    // Suggest the compatible protocol without changing the model settings or exposing raw provider errors.
+    $error = $response['error'] ?? null;
+    if ($status === 400 && isset($payload['messages'], $payload['tools'])
+        && ($error['param'] ?? null) === 'reasoning_effort' && is_string($error['message'] ?? null)
+        && str_contains($error['message'], '/v1/responses')) {
+        throw new Problem('Dieses Modell unterstützt Tools mit dem gewählten Thinking-Level nicht über Chat Completions. '
+            . 'Wähle beim Agenten das Protokoll „OpenAI – Responses API“.', 502);
+    }
     if ($status < 200 || $status >= 300 || !is_array($response)) {
         throw new Problem('Der Modellserver hat keine nutzbare Antwort geliefert. Du kannst dieselbe Nachricht erneut versuchen.', 502);
     }
-    $answer = completionText($response['choices'][0]['message']['content'] ?? null);
-    $onDelta($answer);
-    return $answer;
+    if (isset($payload['input'])) {
+        return responsesRound($response);
+    }
+    $choice = $response['choices'][0] ?? [];
+    $message = $choice['message'] ?? [];
+    return modelRound($message['content'] ?? '', $message['tool_calls'] ?? [], $choice['finish_reason'] ?? null);
+}
+
+const MAX_TOOL_CALLS = 6;
+
+// Keep only the protocol fields needed for the next request, never arbitrary provider data.
+function modelRound(mixed $text, mixed $calls, mixed $finish): array
+{
+    if (!is_string($text) || strlen($text) > 80000 || !is_array($calls) || !array_is_list($calls)
+        || count($calls) > MAX_TOOL_CALLS || ($finish === 'tool_calls' && !$calls)
+        || ($calls && !in_array($finish, ['tool_calls', 'stop', null], true))) {
+        throw new Problem('Der Modellserver hat eine unvollständige Antwort geliefert.', 502);
+    }
+    $normalized = [];
+    foreach ($calls as $call) {
+        $id = $call['id'] ?? null;
+        $name = $call['function']['name'] ?? null;
+        $args = $call['function']['arguments'] ?? null;
+        if (($call['type'] ?? null) !== 'function' || !is_string($id) || !preg_match('/\A[!-~]{1,256}\z/', $id)
+            || isset($normalized[$id]) || !is_string($name) || !preg_match('/\A[a-zA-Z0-9_-]{1,64}\z/', $name)
+            || !is_string($args) || strlen($args) > 16384) {
+            throw new Problem('Der Modellserver hat einen ungültigen Tool-Aufruf geliefert.', 502);
+        }
+        $normalized[$id] = ['id' => $id, 'type' => 'function', 'function' => ['name' => $name, 'arguments' => $args]];
+    }
+    return ['content' => $calls ? $text : completionText($text), 'tool_calls' => array_values($normalized)];
+}
+
+// Chunks from parallel calls can be interleaved. Never execute a partial call.
+function collectToolDeltas(array &$calls, mixed $parts): void
+{
+    if (!is_array($parts) || !array_is_list($parts)) {
+        throw new Problem('Ungültige Tool-Daten im Stream.', 502);
+    }
+    foreach ($parts as $part) {
+        $index = $part['index'] ?? null;
+        $fn = $part['function'] ?? [];
+        if (!is_int($index) || $index < 0 || $index >= MAX_TOOL_CALLS || !is_array($fn)
+            || ($part['type'] ?? 'function') !== 'function' || !is_string($part['id'] ?? '')
+            || !is_string($fn['name'] ?? '') || !is_string($fn['arguments'] ?? '')) {
+            throw new Problem('Ungültiges Tool-Fragment im Stream.', 502);
+        }
+        $calls[$index] ??= ['id' => '', 'type' => 'function', 'function' => ['name' => '', 'arguments' => '']];
+        $calls[$index]['id'] .= $part['id'] ?? '';
+        $calls[$index]['function']['name'] .= $fn['name'] ?? '';
+        $calls[$index]['function']['arguments'] .= $fn['arguments'] ?? '';
+    }
 }
 
 /** @param resource $stream */
-function readCompletionStream($stream, callable $onDelta): string
+function modelStreamEvents($stream): Generator
 {
     $data = [];
-    $answer = '';
     $bytes = 0;
     while (($line = fgets($stream, 1048577)) !== false) {
         $bytes += strlen($line);
@@ -411,13 +495,31 @@ function readCompletionStream($stream, callable $onDelta): string
         $event = implode("\n", $data);
         $data = [];
         if ($event === '[DONE]') {
-            return completionText($answer);
+            yield null;
+            return;
         }
         $chunk = json_decode($event, true, 64);
         if (!is_array($chunk) || isset($chunk['error'])) {
             break;
         }
+        yield $chunk;
+    }
+}
+
+/** @param resource $stream */
+function readCompletionStream($stream, callable $onDelta): array
+{
+    $calls = [];
+    $answer = '';
+    foreach (modelStreamEvents($stream) as $chunk) {
+        if ($chunk === null) {
+            ksort($calls);
+            return modelRound($answer, $calls, null);
+        }
         $choice = $chunk['choices'][0] ?? [];
+        if (isset($choice['delta']['tool_calls'])) {
+            collectToolDeltas($calls, $choice['delta']['tool_calls']);
+        }
         $delta = $choice['delta']['content'] ?? null;
         if (is_string($delta) && $delta !== '') {
             $answer .= $delta;
@@ -427,7 +529,8 @@ function readCompletionStream($stream, callable $onDelta): string
             $onDelta($delta);
         }
         if (is_string($choice['finish_reason'] ?? null)) {
-            return completionText($answer);
+            ksort($calls);
+            return modelRound($answer, $calls, $choice['finish_reason']);
         }
     }
     throw new Problem('Die Antwort wurde unterbrochen. Du kannst dieselbe Nachricht erneut versuchen.', 502);

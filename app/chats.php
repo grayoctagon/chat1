@@ -210,10 +210,11 @@ function sendTurn(?array $account, string $owner, string $chatId, string $share,
         throw new Problem('Ungültige Nachrichten-ID.', 422);
     }
     $text = $retry ? '' : trim(field('message', 12000));
+    $timezone = field('timezone', 128);
     if (!$retry && $text === '') {
         throw new Problem('Schreib zuerst eine Nachricht.', 422);
     }
-    locked($path . '.lock', static function () use ($account, $owner, $share, $path, $text, $turn, $retry, $config, $emit): void {
+    locked($path . '.lock', static function () use ($account, $owner, $share, $path, $text, $turn, $retry, $config, $emit, $timezone): void {
         $chat = readJson($path);
         $access = chatAccess($chat, $account, $share);
         if (!$access['write']) {
@@ -276,6 +277,7 @@ function sendTurn(?array $account, string $owner, string $chatId, string $share,
         foreach ($targets as $position => $agentId) {
             $agent = findAgent($agentList, $agentId);
             $onDelta = null;
+            $onTool = null;
             if ($emit !== null) {
                 if ($position !== 0) {
                     $emit(['type' => 'reply', 'nickname' => $agent['nickname'], 'previous_created_at' => $chat['updated_at']]);
@@ -290,10 +292,14 @@ function sendTurn(?array $account, string $owner, string $chatId, string $share,
                     }
                     $emit($event);
                 };
+                $onTool = static function (array $activity) use ($emit): void {
+                    $emit(['type' => 'tool', 'activity' => $activity, 'created_at' => chatTime()]);
+                };
             }
-            $answer = complete($agent, replyContext($chat, $access, $turn, $agentId), $config, $onDelta, $personas);
+            $answer = complete($agent, replyContext($chat, $access, $turn, $agentId), $config,
+                $personas, $timezone, $onDelta, $onTool);
             $chat['messages'][] = ['id' => bin2hex(random_bytes(16)), 'role' => 'assistant', 'author_id' => $agentId,
-                'nickname' => $agent['nickname'], 'content' => $answer, 'created_at' => chatTime(), 'reply_to' => $turn];
+                'nickname' => $agent['nickname'], 'created_at' => chatTime(), 'reply_to' => $turn] + $answer;
             $chat['updated_at'] = $chat['messages'][array_key_last($chat['messages'])]['created_at'];
             writeJson($path, $chat);
         }

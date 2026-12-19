@@ -25,9 +25,14 @@ Es gibt keine öffentliche Registrierung. Neue Konten werden zunächst manuell i
 
 ### Agenten pro Konto
 
-Benutzer verwalten ihre eigenen Agenten in den Kontoeinstellungen. Pro Agent hinterlegen sie **Nickname, Endpunkt-URL, Protokoll, API-Token und Modell**. In der Protokollauswahl gibt es zunächst nur **OpenAI-kompatible API**. API-Tokens bleiben serverseitig. Werkzeugaufrufe sollen später pro Agent verwaltbar sein; der erste Stand enthält keine speziellen Werkzeuge.
+Benutzer verwalten ihre eigenen Agenten in den Kontoeinstellungen. Pro Agent hinterlegen sie **Nickname, Endpunkt-URL, Protokoll, API-Token und Modell**. Die verfügbaren Tools bestimmt die zugewiesene Persona. Unter **Agenten → Bearbeiten → Protokoll** stehen zwei Optionen zur Wahl:
 
-**Optionale Modellparameter werden nur gesendet, wenn ihre Checkbox aktiviert ist.** Das gilt für das Thinking-Level (`reasoning_effort`) und das Antwortlimit (`max_completion_tokens` bei OpenAI, sonst `max_tokens`). Ohne Häkchen fehlt das jeweilige Feld vollständig im API-Request – auch wenn im Formular ein Wert angezeigt wird. Dann gilt das Standardverhalten des Anbieters.
+- **OpenAI – Chat Completions** (`/v1/chat/completions`, Standard): für bestehende Agenten und kompatible Modellserver.
+- **OpenAI – Responses API** (`/v1/responses`): zum Beispiel für `gpt-5.6-sol` mit aktivierten Tools und Thinking-Level „Mittel“. Chat1 sendet `store: false` und stellt den sichtbaren Verlauf selbst zusammen. Für Tool-Folgeanfragen benötigte Ausgabeelemente bleiben nur während der laufenden Antwort im Arbeitsspeicher.
+
+Beide Protokolle unterstützen Streaming und Tool-Aufrufe. Beim Wechsel passt das Formular die Standardendung der URL an. Andere Pfade bleiben unverändert. API-Tokens bleiben serverseitig. Beim Wechsel zwischen den beiden offiziellen OpenAI-URLs bleibt der gespeicherte Token erhalten. Bei anderen URL-Änderungen musst du ihn neu eingeben.
+
+**Optionale Modellparameter werden nur gesendet, wenn ihre Checkbox aktiviert ist.** Chat Completions verwendet `reasoning_effort` und `max_completion_tokens` (bei anderen Anbietern `max_tokens`), die Responses API verwendet `reasoning.effort` und `max_output_tokens`. Ohne Häkchen fehlt das jeweilige Feld vollständig im API-Request – auch wenn im Formular ein Wert angezeigt wird. Dann gilt das Standardverhalten des Anbieters.
 
 In der Agententabelle kann man Agenten bearbeiten oder löschen. **Agent hinzufügen** legt sofort einen Entwurf (`is_draft`) an und öffnet die getrennte Eingabemaske. Unvollständige Angaben sind speicherbar. Ein Agent wird für neue Chats erst angeboten, wenn seine Angaben gültig sind und **Ist Entwurf** ausgeschaltet ist. Beim Löschen bleiben bestehende Chatverläufe erhalten.
 
@@ -43,6 +48,14 @@ Unter **Einstellungen → Personas** kannst du einen Systemprompt anlegen und f�
 Chat1 sendet den aktiven Prompt als Nachricht mit der Rolle `system` vor dem Chatverlauf. Ist er leer, entfällt die Systemnachricht. Die Prompts werden nie kombiniert.
 
 Änderungen gelten ab der nächsten Anfrage, auch in bestehenden Chats. Beim Löschen einer Persona bleiben die Agenten und ihre eigenen Systemprompts erhalten. Die Prompts stehen in der `user-settings.json` des Owners, nicht im Chatverlauf. Da das Modell sie erhält und in Antworten wiedergeben kann, gehören keine Geheimnisse hinein.
+
+### Tool-Aufrufe
+
+Unter **Einstellungen → Personas → Bearbeiten → Tools** lässt sich **Datum und Uhrzeit** aktivieren. Speichere die Persona und weise sie einem Agenten mit Tool-Unterstützung zu. Frage zum Test etwa „Wie spät ist es jetzt bei mir?“. Das Modell entscheidet, ob es ein Tool aufruft. Ohne aktive Tools sendet Chat1 keine Tool-Parameter.
+
+Das rein lesende Tool `get_current_datetime` verwendet die Serveruhr und die Zeitzone des fragenden Browsers. Fehlt sie oder ist sie ungültig, gilt die Projektzeitzone. Das Modell erhält den ISO-8601-Zeitpunkt mit UTC-Offset, nicht den Ortsnamen. Im Chat zeigt eine aufklappbare Zeile beim jeweiligen Agenten Status und Ergebnis. Die Details gehören zur Antwort und sind auch bei Freigaben für alle sichtbar, die diese Antwort lesen dürfen.
+
+Chat1 setzt bei Chat Completions gestreamte Aufrufe nach Index zusammen und übernimmt bei Responses die Aufrufe aus dem abgeschlossenen Ergebnis. Chat1 prüft die Aufrufe gegen die Tool-Auswahl der Persona und gibt die Ergebnisse mit der jeweiligen Aufruf-ID an das Modell zurück. Pro Agentenantwort sind höchstens drei Tool-Runden mit insgesamt sechs Aufrufen möglich. Auch Antworten ohne Streaming werden unterstützt. Neue Tools werden in `app/tools.php` registriert; jeder Handler prüft seine Argumente und legt separat fest, welche Details im Chat erscheinen. Rohe Aufrufdaten werden nicht als Chatnachrichten gespeichert.
 
 ### Owner, Freigaben und Gäste
 
@@ -138,7 +151,7 @@ Für eine öffentlich erreichbare Installation das bekannte Startpasswort mögli
 
 ### Modell-Endpunkte
 
-Öffentliche HTTPS-Endpunkte lassen sich frei eingeben; verwende die vollständige Chat-Completions-URL des Anbieters. Beim Senden verbindet sich Chat1 mit einer geprüften öffentlichen IP-Adresse und prüft das TLS-Zertifikat gegen den Domainnamen. Lokale Loopback-Endpunkte sind nur als Ausnahmen unter `allowed_agent_endpoints` in `data/system.json` zugelassen und dürfen dort auch HTTP verwenden. Weiterleitungen des Modellservers werden nicht verfolgt. API-Tokens stehen aktuell in den geschützten Benutzereinstellungen; sie werden nicht an den Browser zurückgegeben. Die jüngeren Nachrichten bleiben im Modellkontext (bis zu 30 Nachrichten, maximal 96 kB); der gespeicherte Verlauf bleibt vollständig.
+Öffentliche HTTPS-Endpunkte lassen sich frei eingeben; verwende die zum gewählten Protokoll passende vollständige URL des Anbieters. Beim Senden verbindet sich Chat1 mit einer geprüften öffentlichen IP-Adresse und prüft das TLS-Zertifikat gegen den Domainnamen. Lokale Loopback-Endpunkte sind nur als Ausnahmen unter `allowed_agent_endpoints` in `data/system.json` zugelassen und dürfen dort auch HTTP verwenden. Weiterleitungen des Modellservers werden nicht verfolgt. API-Tokens stehen aktuell in den geschützten Benutzereinstellungen; sie werden nicht an den Browser zurückgegeben. Die jüngeren Nachrichten bleiben im Modellkontext (bis zu 30 Nachrichten, maximal 96 kB); der gespeicherte Verlauf bleibt vollständig.
 
 Chat1 streamt Antworten per Server-Sent Events (SSE) über einen authentifizierten POST. Reverse Proxies sollten `text/event-stream` ohne Pufferung weiterleiten. Ohne JavaScript oder wenn der Modellserver nur eine vollständige JSON-Antwort liefert, erscheint der Text am Ende der Anfrage.
 

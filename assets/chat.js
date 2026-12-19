@@ -47,6 +47,22 @@ function showChatMessage(timeline, nickname, content, createdAt, userMessage = f
     return text;
 }
 
+function showToolActivity(text, activity) {
+    const paragraph = text.parentElement;
+    let row = paragraph.parentElement.querySelectorAll('.tool-call')[activity.step];
+    if (!row) {
+        row = document.createElement('details');
+        row.className = 'tool-call';
+        row.append(document.createElement('summary'), document.createElement('code'));
+        paragraph.before(row);
+    }
+    const states = {running: 'läuft', done: 'erledigt', error: 'fehlgeschlagen'};
+    row.querySelector('summary').textContent = 'Tool: ' + activity.label + ' · ' + states[activity.status];
+    const code = row.querySelector('code');
+    code.textContent = activity.name;
+    if (activity.detail) code.append(document.createElement('br'), activity.detail);
+}
+
 // Keep sidebar popovers in the viewport, including inside the scrollable history.
 function placeSidebarMenu(trigger, menu) {
     if (!menu.matches(':popover-open')) return;
@@ -177,7 +193,8 @@ function syncChatMessages(messages) {
     if (messages.length) timeline.querySelector('[data-empty-conversation]')?.remove();
     const additions = document.createDocumentFragment();
     for (const message of messages.slice(index)) {
-        showChatMessage(additions, message.nickname, message.content, message.created_at, message.role === 'user');
+        const text = showChatMessage(additions, message.nickname, message.content, message.created_at, message.role === 'user');
+        for (const activity of message.tool_activity ?? []) showToolActivity(text, activity);
     }
     timeline.append(additions);
 }
@@ -237,6 +254,9 @@ if (sendForm) {
         button.disabled = true;
         conversation.dataset.sending = '1';
         button.textContent = 'Warte auf Antwort …';
+        try {
+            sendForm.elements.namedItem('timezone').value = Intl.DateTimeFormat().resolvedOptions().timeZone || '';
+        } catch { /* The server uses its configured zone if unavailable. */ }
         if (typeof ReadableStream === 'undefined' || typeof TextDecoder === 'undefined') return;
         event.preventDefault();
         composer.querySelector('.feedback:not([data-stream-error])')?.remove();
@@ -272,10 +292,11 @@ if (sendForm) {
                         }
                         nickname = event.nickname;
                         partial = null;
-                    } else if (event.type === 'delta') {
+                    } else if (event.type === 'delta' || event.type === 'tool') {
                         const nearBottom = nearChatEnd();
                         partial ??= showChatMessage(preview, nickname, '', event.created_at);
-                        partial.appendData(event.text);
+                        if (event.type === 'tool') showToolActivity(partial, event.activity);
+                        else partial.appendData(event.text);
                         if (nearBottom) scrollToChatEnd();
                     } else if (event.type === 'done') {
                         window.location.assign(conversation.dataset.chatUrl);
@@ -462,6 +483,17 @@ if (personaSelect) {
     window.addEventListener('pageshow', syncPrompt);
     syncPrompt();
 }
+
+const protocol = document.querySelector('#agent-form select[name="protocol"]');
+protocol?.addEventListener('change', () => {
+    const field = protocol.form.elements.namedItem('endpoint');
+    const suggestion = protocol.selectedOptions[0].dataset.endpoint;
+    field.list.options[0].value = suggestion;
+    // Replace a standard route only. Keep the provider, any path prefix and the query intact.
+    const suffix = protocol.value === 'responses' ? '/responses' : '/chat/completions';
+    field.value = field.value.trim().replace(/^(https?:\/\/[^/?#]+(?:\/[^?#]*)?)\/(?:chat\/completions|responses)\/?(?=\?|$)/i,
+        (_, prefix) => prefix + suffix);
+});
 
 const modelInfo = document.querySelector('[data-model-info]');
 const modelDialog = document.querySelector('#agent-models');

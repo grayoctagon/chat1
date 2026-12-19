@@ -12,8 +12,10 @@ header('Referrer-Policy: no-referrer');
 header("Content-Security-Policy: default-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'");
 require __DIR__ . '/app/storage.php';
 require __DIR__ . '/app/auth.php';
+require __DIR__ . '/app/tools.php';
 require __DIR__ . '/app/personas.php';
 require __DIR__ . '/app/agents.php';
+require __DIR__ . '/app/responses.php';
 require __DIR__ . '/app/permissions.php';
 require __DIR__ . '/app/chats.php';
 require __DIR__ . '/app/views.php';
@@ -236,7 +238,7 @@ try {
         $messages = array_map(static fn(array $m): array => [
             'nickname' => chatMessageNickname($chat, $m),
             'content' => $m['content'], 'role' => $m['role'], 'created_at' => $m['created_at'],
-        ], $visible);
+        ] + (isset($m['tool_activity']) ? ['tool_activity' => $m['tool_activity']] : []), $visible);
         jsonResponse(['version' => $version, 'title' => $title, 'messages' => $messages]);
     }
     $newLink = null;
