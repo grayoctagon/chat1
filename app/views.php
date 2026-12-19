@@ -13,6 +13,33 @@ function assetUrl(string $file): string
     return './assets/' . $file . ($version === false ? '' : '?v=' . substr($version, 0, 16));
 }
 
+/** Use one presentation for the initial page, streaming and subsequent live updates. */
+function toolActivityView(array $activity): array
+{
+    $name = $activity['name'];
+    $status = $activity['status'];
+    $detail = $activity['detail'] ?? null;
+    if ($status === 'error') {
+        $detail = ['error' => $detail];
+    } elseif ($name === 'get_current_datetime' && is_string($detail)) {
+        // Older calls recorded only an offset, which cannot identify a time zone.
+        $detail = ['datetime' => $detail, 'timezone' => null];
+    }
+    $data = ['tool' => $name, 'arguments' => (object) [], 'result' => $detail];
+    $json = json_encode($data, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR);
+    // Two spaces per level keep the result readable on phones.
+    $json = preg_replace_callback('/^ +/m', static fn($m) => str_repeat(' ', intdiv(strlen($m[0]), 2)), $json);
+    $state = match ($status) {
+        'running' => 'läuft …',
+        'done' => $name === 'get_current_datetime' ? 'abgerufen ✓' : 'erledigt ✓',
+        default => 'fehlgeschlagen ✕',
+    };
+    $ms = $activity['duration_ms'] ?? null;
+    $duration = $ms === null ? '' : ' · ' . ($ms < 1 ? '<1' : round($ms)) . ' ms';
+    return ['step' => $activity['step'], 'status' => $status, 'name' => $name, 'label' => $activity['label'],
+        'summary' => '🔧 ' . $activity['label'] . ' ' . $state, 'duration' => $duration, 'detail' => $json];
+}
+
 function pageHeader(string $title): void
 {
     ?>
@@ -206,9 +233,10 @@ function conversation(string $csrf, array $chat, array $access, array $agents, a
                     <h2><?= e(chatMessageNickname($chat, $message)) ?></h2>
                     <time datetime="<?= e($message['created_at']) ?>"><?= e($message['created_at']) ?></time>
                     <?php foreach ($message['tool_activity'] ?? [] as $activity): ?>
-                        <details class="tool-call">
-                            <summary>Tool: <?= e($activity['label']) ?> · <?= $activity['status'] === 'done' ? 'erledigt' : 'fehlgeschlagen' ?></summary>
-                            <code><?= e($activity['name']) ?><br><?= e($activity['detail']) ?></code>
+                        <?php $toolView = toolActivityView($activity); ?>
+                        <details class="tool-call" data-status="<?= e($toolView['status']) ?>">
+                            <summary><span><?= e($toolView['summary']) ?></span><span><?= e($toolView['duration']) ?></span></summary>
+                            <pre><code><?= e($toolView['detail']) ?></code></pre>
                         </details>
                     <?php endforeach; ?>
                     <div><?= e($message['content']) ?></div>

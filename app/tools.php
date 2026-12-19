@@ -29,7 +29,7 @@ function currentDateTimeTool(stdClass $args, array $context): array
     }
     $now = new DateTimeImmutable('now', new DateTimeZone($zone));
     $value = $now->format(DateTimeInterface::ATOM);
-    return ['content' => $value, 'detail' => $value];
+    return ['content' => $value, 'detail' => ['datetime' => $value, 'timezone' => $zone]];
 }
 
 function agentTools(array $agent, array $personas): array
@@ -116,7 +116,9 @@ function toolConversation(array $payload, array $tools, array $context, callable
             if ($onTool !== null) {
                 $onTool($row + ['status' => 'running']);
             }
+            $started = hrtime(true);
             $output = executeChatTool($tool, $call['function']['arguments'], $context);
+            $row['duration_ms'] = (hrtime(true) - $started) / 1e6;
             $row += ['status' => $output['status'], 'detail' => $output['detail']];
             $activity[] = $row;
             if ($onTool !== null) {

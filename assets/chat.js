@@ -53,14 +53,17 @@ function showToolActivity(text, activity) {
     if (!row) {
         row = document.createElement('details');
         row.className = 'tool-call';
-        row.append(document.createElement('summary'), document.createElement('code'));
+        const summary = document.createElement('summary');
+        summary.append(document.createElement('span'), document.createElement('span'));
+        const pre = document.createElement('pre');
+        pre.append(document.createElement('code'));
+        row.append(summary, pre);
         paragraph.before(row);
     }
-    const states = {running: 'läuft', done: 'erledigt', error: 'fehlgeschlagen'};
-    row.querySelector('summary').textContent = 'Tool: ' + activity.label + ' · ' + states[activity.status];
-    const code = row.querySelector('code');
-    code.textContent = activity.name;
-    if (activity.detail) code.append(document.createElement('br'), activity.detail);
+    row.dataset.status = activity.status;
+    row.querySelector('summary span:first-child').textContent = activity.summary;
+    row.querySelector('summary span:last-child').textContent = activity.duration;
+    row.querySelector('code').textContent = activity.detail;
 }
 
 // Keep sidebar popovers in the viewport, including inside the scrollable history.

@@ -103,9 +103,15 @@ h3 { font-size: 1rem; }
 .message time { opacity: 0; color: var(--muted); font-size: .75rem; font-variant-numeric: tabular-nums; text-align: right; user-select: text; }
 .conversation:not(.using-touch) .message:hover time, .message.is-tapped time { opacity: 1; }
 .message div { grid-column: 1 / -1; white-space: pre-wrap; overflow-wrap: anywhere; }
-.tool-call { grid-column: 1 / -1; background: #f3f3f3; color: #444; font-size: .85rem; overflow-wrap: anywhere; }
-.tool-call summary { cursor: pointer; padding: .45rem .65rem; }
-.tool-call code { display: block; padding: 0 .65rem .5rem; }
+.tool-call { grid-column: 1 / -1; min-width: 0; background: #f3f3f3; color: #383838; font-size: .85rem; }
+.tool-call summary { display: flex; align-items: center; gap: .3rem; padding: .5rem .65rem; cursor: pointer; list-style: none; }
+.tool-call summary::-webkit-details-marker { display: none; }
+.tool-call summary:hover { background: #e9e9e9; }
+.tool-call summary span:last-child { white-space: nowrap; color: var(--muted); font-variant-numeric: tabular-nums; }
+.tool-call summary::after { content: '▸'; margin-left: auto; padding-left: .25rem; }
+.tool-call[open] summary::after { content: '▾'; }
+.tool-call[data-status="error"] summary { color: #852828; }
+.tool-call pre { margin: 0; padding: .65rem .8rem; border-top: 1px solid var(--line); font-size: .8125rem; white-space: pre-wrap; overflow-wrap: anywhere; }
 .persona-tools { min-width: 0; border: 1px solid var(--line); padding: .65rem; }
 .persona-tools legend { font-weight: 600; font-size: .92rem; }
 .composer { border-top: 1px solid var(--line); margin-top: 1.4rem; padding-top: .9rem; }
@@ -156,6 +162,9 @@ h3 { font-size: 1rem; }
 .model-table th:not(:first-child), .model-table td:not(:first-child) { text-align: right; white-space: nowrap; }
 
 @media (max-width: 650px) {
+    .tool-call { margin-inline: -.5rem; }
+    .tool-call pre { padding: .6rem .45rem; font-size: .75rem; letter-spacing: -.015em; word-break: keep-all; }
+    .tool-call summary { padding-inline: .5rem; }
     .layout { grid-template-columns: 1fr; }
     .layout:has(.conversation) { grid-template-rows: auto minmax(0, 1fr); }
     .layout:has(.conversation) .sidebar { max-height: 40dvh; }

@@ -53,7 +53,9 @@ Chat1 sendet den aktiven Prompt als Nachricht mit der Rolle `system` vor dem Cha
 
 Unter **Einstellungen → Personas → Bearbeiten → Tools** lässt sich **Datum und Uhrzeit** aktivieren. Speichere die Persona und weise sie einem Agenten mit Tool-Unterstützung zu. Frage zum Test etwa „Wie spät ist es jetzt bei mir?“. Das Modell entscheidet, ob es ein Tool aufruft. Ohne aktive Tools sendet Chat1 keine Tool-Parameter.
 
-Das rein lesende Tool `get_current_datetime` verwendet die Serveruhr und die Zeitzone des fragenden Browsers. Fehlt sie oder ist sie ungültig, gilt die Projektzeitzone. Das Modell erhält den ISO-8601-Zeitpunkt mit UTC-Offset, nicht den Ortsnamen. Im Chat zeigt eine aufklappbare Zeile beim jeweiligen Agenten Status und Ergebnis. Die Details gehören zur Antwort und sind auch bei Freigaben für alle sichtbar, die diese Antwort lesen dürfen.
+Das rein lesende Tool `get_current_datetime` verwendet die Serveruhr und die Zeitzone des fragenden Browsers. Fehlt sie oder ist sie ungültig, gilt die Projektzeitzone. Das Modell erhält den ISO-8601-Zeitpunkt mit UTC-Offset, nicht den Ortsnamen.
+
+Die aufklappbare Zeile im Chat zeigt Status und Laufzeit des Tools. Aufgeklappt erscheinen `tool`, `arguments` und `result` als JSON. Beim Uhrzeit-Tool enthält das Ergebnis auch den Zeitzonennamen. Diese Details sehen alle, die die Antwort lesen dürfen, auch über Freigabelinks. Ältere Aufrufe ohne gespeicherte Zeitzone zeigen dafür `null`.
 
 Chat1 setzt bei Chat Completions gestreamte Aufrufe nach Index zusammen und übernimmt bei Responses die Aufrufe aus dem abgeschlossenen Ergebnis. Chat1 prüft die Aufrufe gegen die Tool-Auswahl der Persona und gibt die Ergebnisse mit der jeweiligen Aufruf-ID an das Modell zurück. Pro Agentenantwort sind höchstens drei Tool-Runden mit insgesamt sechs Aufrufen möglich. Auch Antworten ohne Streaming werden unterstützt. Neue Tools werden in `app/tools.php` registriert; jeder Handler prüft seine Argumente und legt separat fest, welche Details im Chat erscheinen. Rohe Aufrufdaten werden nicht als Chatnachrichten gespeichert.
 

@@ -48,6 +48,9 @@ function streamChatTurn(?array $user, string $owner, string $chatId, string $sha
         // Clear removable PHP output buffers before flushing events.
     }
     $emit = static function (array $event): void {
+        if ($event['type'] === 'tool') {
+            $event['activity'] = toolActivityView($event['activity']);
+        }
         echo 'data: ', json_encode($event, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE), "\n\n";
         flush();
     };
@@ -238,7 +241,7 @@ try {
         $messages = array_map(static fn(array $m): array => [
             'nickname' => chatMessageNickname($chat, $m),
             'content' => $m['content'], 'role' => $m['role'], 'created_at' => $m['created_at'],
-        ] + (isset($m['tool_activity']) ? ['tool_activity' => $m['tool_activity']] : []), $visible);
+        ] + (isset($m['tool_activity']) ? ['tool_activity' => array_map('toolActivityView', $m['tool_activity'])] : []), $visible);
         jsonResponse(['version' => $version, 'title' => $title, 'messages' => $messages]);
     }
     $newLink = null;
