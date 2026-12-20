@@ -183,3 +183,20 @@ h3 { font-size: 1rem; }
     .share-table tr > th:first-child { position: sticky; left: 0; z-index: 1; background: var(--paper); box-shadow: 1px 0 var(--line); }
     .share-table thead th:first-child { background: #e2e2e2; }
 }
+
+.tool-group { margin-top: .6rem; border: 1px solid var(--line); background: var(--paper); }
+.tool-group summary { padding: .6rem .75rem; cursor: pointer; font-weight: 600; background: #e6e6e6; }
+.tool-mode, .prompt-option { display: flex; align-items: center; justify-content: space-between; gap: .6rem; padding: .55rem .75rem; border-top: 1px solid var(--line); }
+.tool-mode small { display: block; color: var(--muted); font-weight: 400; overflow-wrap: anywhere; }
+.tool-mode > select { margin: 0; width: min(14rem, 55%); font-weight: 400; }
+.tool-group .check input { flex: none; }
+.tool-group > .check, .tool-group > .hint { margin: .6rem .75rem; }
+.tool-tooltip { white-space: pre-wrap; overflow-wrap: anywhere; }
+#tool-description textarea { margin-bottom: .65rem; }
+@media (max-width: 550px) {
+    .tool-mode { display: grid; grid-template-columns: minmax(0, 1fr); gap: .2rem; }
+    .tool-mode > select { width: 100%; }
+}
+.approval { border: 1px solid #929292; background: var(--paper); padding: 1rem; margin-block: .8rem; gap: .55rem; grid-template-columns: minmax(0, 1fr); overflow-wrap: anywhere; }
+.approval pre { margin: 0; padding: .65rem; background: #e9e9e9; white-space: pre-wrap; overflow-wrap: anywhere; }
+.tool-call[data-status="denied"] summary { color: #852828; }

@@ -241,34 +241,56 @@ if (sidebarToggle) {
     });
 }
 
-if (sendForm) {
-    const composer = sendForm.closest('.composer');
-    const button = sendForm.querySelector('button');
+function syncApprovals(items) {
+    const list = conversation.querySelector('[data-approvals]');
+    if (!list) return;
+    const forms = [...list.querySelectorAll('form')];
+    if (forms.length === items.length && forms.every((form, i) => form.elements.approval_id.value === items[i].id)) return;
+    list.replaceChildren(...items.map(item => {
+        const form = document.querySelector('#approval-template').content.querySelector('form').cloneNode(true);
+        form.elements.turn_id.value = item.turn;
+        form.elements.approval_id.value = item.id;
+        form.querySelector('strong').textContent = item.agent + ' · Anfrage von ' + item.writer;
+        form.querySelector('p').textContent = item.request.summary;
+        form.querySelector('code').textContent = item.request.detail;
+        return form;
+    }));
+}
+
+if (conversation) {
+    const composer = conversation.querySelector('.composer');
     const errorBox = composer.querySelector('[data-stream-error]');
-    const action = sendForm.elements.namedItem('action');
-    const input = sendForm.elements.namedItem('message');
     let partial = null;
 
-    sendForm.addEventListener('submit', async (event) => {
-        if (button.disabled) {
+    conversation.addEventListener('submit', async (event) => {
+        const form = event.target;
+        const approval = form.matches('[data-approval]');
+        if (!approval && form !== sendForm) return;
+        const button = event.submitter || form.querySelector('button');
+        const action = form.elements.namedItem('action');
+        const input = form.elements.namedItem('message');
+        if (button.disabled || conversation.dataset.sending) {
             event.preventDefault();
             return;
         }
-        button.disabled = true;
-        conversation.dataset.sending = '1';
-        button.textContent = 'Warte auf Antwort …';
         try {
-            sendForm.elements.namedItem('timezone').value = Intl.DateTimeFormat().resolvedOptions().timeZone || '';
+            if (!approval) form.elements.namedItem('timezone').value = Intl.DateTimeFormat().resolvedOptions().timeZone || '';
         } catch { /* The server uses its configured zone if unavailable. */ }
         if (typeof ReadableStream === 'undefined' || typeof TextDecoder === 'undefined') return;
         event.preventDefault();
+        const body = new URLSearchParams(new FormData(form));
+        if (approval) body.set('decision', button.value);
+        const oldLabel = button.textContent;
+        button.disabled = true;
+        conversation.dataset.sending = '1';
+        button.textContent = 'Warte auf Antwort …';
         composer.querySelector('.feedback:not([data-stream-error])')?.remove();
         errorBox.hidden = true;
         let nickname = '';
         let failure = 'Die Verbindung wurde unterbrochen. Bitte versuche es erneut.';
         try {
-            const response = await fetch(sendForm.getAttribute('action'), {
-                method: 'POST', headers: {Accept: 'text/event-stream'}, body: new URLSearchParams(new FormData(sendForm)),
+            const response = await fetch(form.getAttribute('action'), {
+                method: 'POST', headers: {Accept: 'text/event-stream'}, body,
             });
             const contentType = response.headers.get('Content-Type') || '';
             if (response.ok && response.body && contentType.startsWith('text/event-stream')) {
@@ -281,7 +303,7 @@ if (sendForm) {
                             conversation.querySelector('[data-empty-conversation]')?.remove();
                             showChatMessage(timeline, conversation.dataset.chatUser, event.message, event.created_at, true);
                         }
-                        if (nickname !== '') {
+                        if (!approval && nickname !== '') {
                             action.value = 'retry';
                             input.disabled = true;
                             input.closest('label').hidden = true;
@@ -319,7 +341,7 @@ if (sendForm) {
         errorBox.hidden = false;
         button.disabled = false;
         delete conversation.dataset.sending;
-        button.textContent = action.value === 'retry' ? 'Antwort erneut versuchen' : 'Senden';
+        button.textContent = action.value === 'retry' ? 'Antwort erneut versuchen' : oldLabel;
     });
     window.addEventListener('pageshow', (event) => {
         if (event.persisted) window.location.reload();
@@ -338,6 +360,7 @@ if (conversation?.dataset.chatUpdates) {
                     removeHistoryItem(historyList?.querySelector('.history-link[aria-current]')?.closest('.history-item'));
                     timeline.replaceChildren();
                     preview.replaceChildren();
+                    syncApprovals([]);
                     sendForm?.remove();
                     document.querySelector('.chat-header h1').textContent = 'Chat nicht verfügbar';
                     document.title = 'Chat nicht verfügbar · Chat1';
@@ -350,6 +373,11 @@ if (conversation?.dataset.chatUpdates) {
                     const data = await response.json();
                     if (!conversation.dataset.sending) {
                         const nearBottom = nearChatEnd();
+                        if (sendForm && sendForm.hasAttribute('data-waiting') !== data.waiting) {
+                            window.location.reload();
+                            return;
+                        }
+                        syncApprovals(data.approvals);
                         syncChatMessages(data.messages);
                         setChatTitle(historyList?.querySelector('.history-link[aria-current]'), data.title);
                         version = data.version;
@@ -551,6 +579,45 @@ if (modelInfo && typeof modelDialog?.showModal === 'function') {
             openAiPrices.hidden = !data.openai;
         } catch (error) {
             if (!request.signal.aborted) status.textContent = 'Die Modellliste konnte nicht geladen werden. Bitte erneut versuchen.';
+        }
+    });
+}
+
+const toolDescription = document.querySelector('#tool-description');
+if (toolDescription) {
+    const output = toolDescription.querySelector('textarea');
+    const copy = toolDescription.querySelector('[data-copy-description]');
+    const status = toolDescription.querySelector('[role=status]');
+    for (const info of document.querySelectorAll('[data-tool-info]')) {
+        const group = info.closest('.tool-group');
+        const tooltip = group.querySelector('.tool-tooltip');
+        function refreshDescription() {
+            const lines = [...group.querySelectorAll('[data-hint]')]
+                .filter(select => select.value !== 'off').map(select => select.dataset.hint);
+            const text = lines.length ? [group.dataset.intro, ...lines].join('\n') : '';
+            tooltip.textContent = text || 'Keine Funktion aktiviert. Es wird kein Text angehängt.';
+            return text;
+        }
+        group.addEventListener('change', refreshDescription);
+        refreshDescription();
+        info.addEventListener('mouseenter', () => { tooltip.hidden = false; });
+        info.addEventListener('mouseleave', () => { tooltip.hidden = true; });
+        info.addEventListener('click', () => {
+            tooltip.hidden = true;
+            output.value = refreshDescription();
+            copy.disabled = !output.value;
+            status.textContent = output.value ? '' : tooltip.textContent;
+            toolDescription.showModal();
+        });
+    }
+    copy.addEventListener('click', async () => {
+        try {
+            await navigator.clipboard.writeText(output.value);
+            status.textContent = 'Text kopiert.';
+        } catch {
+            output.focus();
+            output.select();
+            status.textContent = 'Zum manuellen Kopieren markiert.';
         }
     });
 }

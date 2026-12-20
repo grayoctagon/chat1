@@ -28,7 +28,7 @@ Es gibt keine öffentliche Registrierung. Neue Konten werden zunächst manuell i
 Benutzer verwalten ihre eigenen Agenten in den Kontoeinstellungen. Pro Agent hinterlegen sie **Nickname, Endpunkt-URL, Protokoll, API-Token und Modell**. Die verfügbaren Tools bestimmt die zugewiesene Persona. Unter **Agenten → Bearbeiten → Protokoll** stehen zwei Optionen zur Wahl:
 
 - **OpenAI – Chat Completions** (`/v1/chat/completions`, Standard): für bestehende Agenten und kompatible Modellserver.
-- **OpenAI – Responses API** (`/v1/responses`): zum Beispiel für `gpt-5.6-sol` mit aktivierten Tools und Thinking-Level „Mittel“. Chat1 sendet `store: false` und stellt den sichtbaren Verlauf selbst zusammen. Für Tool-Folgeanfragen benötigte Ausgabeelemente bleiben nur während der laufenden Antwort im Arbeitsspeicher.
+- **OpenAI – Responses API** (`/v1/responses`): zum Beispiel für `gpt-5.6-sol` mit aktivierten Tools und Thinking-Level „Mittel“. Chat1 sendet `store: false` und stellt den sichtbaren Verlauf selbst zusammen. Bei einer Bestätigung oder einem Schreibzugriff speichert Chat1 die zur Fortsetzung benötigten Ausgabeelemente vorübergehend in der geschützten Chatdatei.
 
 Beide Protokolle unterstützen Streaming und Tool-Aufrufe. Beim Wechsel passt das Formular die Standardendung der URL an. Andere Pfade bleiben unverändert. API-Tokens bleiben serverseitig. Beim Wechsel zwischen den beiden offiziellen OpenAI-URLs bleibt der gespeicherte Token erhalten. Bei anderen URL-Änderungen musst du ihn neu eingeben.
 
@@ -45,23 +45,65 @@ Unter **Einstellungen → Personas** kannst du einen Systemprompt anlegen und f�
 - **Ohne Persona:** Das Feld für den eigenen Systemprompt des Agenten ist sichtbar.
 - **Mit Persona:** Nur der Systemprompt der Persona gilt. Der eigene Prompt bleibt gespeichert und wird erst wieder angezeigt und verwendet, wenn du „Ohne Persona“ auswählst.
 
-Chat1 sendet den aktiven Prompt als Nachricht mit der Rolle `system` vor dem Chatverlauf. Ist er leer, entfällt die Systemnachricht. Die Prompts werden nie kombiniert.
+Chat1 sendet den aktiven Prompt bei Chat Completions als `system`-Nachricht, bei Responses als `instructions`. Agenten- und Persona-Prompt werden nicht kombiniert. Bleibt der Prompt einschließlich optionaler Tool-Hinweise leer, entfällt er vollständig.
 
 Änderungen gelten ab der nächsten Anfrage, auch in bestehenden Chats. Beim Löschen einer Persona bleiben die Agenten und ihre eigenen Systemprompts erhalten. Die Prompts stehen in der `user-settings.json` des Owners, nicht im Chatverlauf. Da das Modell sie erhält und in Antworten wiedergeben kann, gehören keine Geheimnisse hinein.
 
 ### Tool-Aufrufe
 
-Unter **Einstellungen → Personas → Bearbeiten → Tools** lässt sich **Datum und Uhrzeit** aktivieren. Speichere die Persona und weise sie einem Agenten mit Tool-Unterstützung zu. Frage zum Test etwa „Wie spät ist es jetzt bei mir?“. Das Modell entscheidet, ob es ein Tool aufruft. Ohne aktive Tools sendet Chat1 keine Tool-Parameter.
+Unter **Einstellungen → Personas → Bearbeiten → Tools** stehen die Gruppen **Datum und Uhrzeit**, **Memories** und **Notizen**. Pro Funktion gibt es drei Einstellungen:
+
+- **Deaktiviert** (Standard für neue Funktionen): Das Modell bekommt die Funktion nicht angeboten und kann sie nicht ausführen.
+- **Mit Bestätigung:** Nur der Chat-Owner kann die konkreten Argumente prüfen und im Chat **Erlauben** oder **Ablehnen**. Die Entscheidung gilt für genau einen Aufruf, auch bei mehreren Aufrufen in einer Antwort. Bei Ablehnung läuft das Tool nicht. Das Modell erhält den Fehlercode `user_denied` und kann seine Antwort fortsetzen.
+- **Automatisch:** Das Tool wird ohne Rückfrage ausgeführt. Bereits aktivierte Uhrzeit-Tools behalten dieses Verhalten.
+
+Mit **Beschreibung an Systemprompt anhängen** ergänzt Chat1 pro Gruppe Hinweise zu den aktivierten Funktionen. Der gespeicherte Prompt bleibt unverändert. **ℹ️** zeigt beim Überfahren den Text, beim Anklicken öffnet sich ein Dialog zum Kopieren. Ohne aktive Funktionen wird kein Hinweis angehängt. Die Beschreibungen erteilen selbst keine Rechte.
+
+Der Stream endet vor einer Rückfrage. Die Entscheidung übermittelt nur die Referenz auf den gespeicherten Aufruf und die Auswahl, keine veränderbaren Tool-Argumente. Chat1 prüft die Berechtigungen erneut und setzt die ursprüngliche Anfrage im Sichtbereich des ursprünglichen Autors fort. Für Wiederholungen nach einem Modellfehler bleiben bereits ausgeführte Schreibvorgänge mit ihrem Ergebnis gespeichert. Nach der abgeschlossenen Antwort entfällt der Fortsetzungszustand. Ohne aktive Tools sendet Chat1 keine Tool-Parameter.
 
 Das rein lesende Tool `get_current_datetime` verwendet die Serveruhr und die Zeitzone des fragenden Browsers. Fehlt sie oder ist sie ungültig, gilt die Projektzeitzone. Das Ergebnis enthält den ISO-8601-Zeitpunkt mit UTC-Offset (`datetime`) und den Namen der verwendeten Zeitzone (`timezone`).
 
 Die aufklappbare Zeile im Chat zeigt Status und Laufzeit. Das JSON enthält den Tool-Namen, die vom Modell übergebenen Argumente und genau das Ergebnis, das Chat1 an das Modell zurückgibt. Nur die Einrückung dient der Lesbarkeit. Ungültiges JSON in den Argumenten erscheint als Originaltext. Für ältere Aufrufe bleiben die damals gespeicherten Details sichtbar; fehlende Zeitzonennamen erscheinen als `null`.
 
-**Sichtbarkeit:** Argumente und Ergebnis sind für das Modell und alle Leser der jeweiligen Antwort sichtbar, auch über Freigabelinks. Zugangsdaten und interne Informationen gehören weder in die Argumente noch in den Rückgabewert.
+**Sichtbarkeit:** Vor der Entscheidung sieht nur der Owner die Freigabeanfrage. Im abgeschlossenen Verlauf sind Argumente und Ergebnis für alle Leser der jeweiligen Antwort sichtbar, auch bei Ablehnung und über Freigabelinks. In Gruppenchats können andere Schreibberechtigte die Tools des Owners über den Agenten auslösen. Aktiviere dort nur Zugriffe, deren Inhalte mit den Teilnehmern geteilt werden dürfen. Zugangsdaten und interne Informationen gehören weder in die Argumente noch in den Rückgabewert.
 
 Chat1 setzt bei Chat Completions gestreamte Aufrufe nach Index zusammen und übernimmt bei Responses die Aufrufe aus dem abgeschlossenen Ergebnis. Chat1 prüft die Aufrufe gegen die Tool-Auswahl der Persona und gibt die Ergebnisse mit der jeweiligen Aufruf-ID an das Modell zurück. Pro Agentenantwort sind höchstens drei Tool-Runden mit insgesamt sechs Aufrufen möglich. Auch Antworten ohne Streaming werden unterstützt.
 
-**Neue Tools:** In `app/tools.php` registrieren, im Handler die Argumente prüfen und einen JSON-kompatiblen Wert zurückgeben. Chat1 serialisiert das Ergebnis einmal und verwendet es für beide Protokolle sowie für die Anzeige. Die Originalargumente und das Ergebnis liegen als JSON-Strings in `tool_activity` der Antwort, damit etwa `{}` und `[]` auch nach dem Neuladen unterscheidbar bleiben. Eine eigene Darstellung pro Tool ist nicht nötig.
+**Neue Tools:** In `app/tools.php` mit einer Gruppe registrieren (Gruppentexte in `app/personas.php`), im Handler die Argumente prüfen und einen JSON-kompatiblen Wert zurückgeben. Chat1 serialisiert das Ergebnis einmal und verwendet es für beide Protokolle sowie für die Anzeige. Die Originalargumente und das Ergebnis liegen als JSON-Strings in `tool_activity` der Antwort, damit etwa `{}` und `[]` auch nach dem Neuladen unterscheidbar bleiben. Eine eigene Darstellung pro Tool ist nicht nötig.
+
+### Memories und Notizen
+
+**Memories** sind das Gedächtnis der Persona. Mehrere Agenten derselben Persona teilen es. **Notizen** sind das Notizbuch des Chat-Owners, z. B. für Einkaufslisten, und stehen seinen entsprechend berechtigten Personas zur Verfügung. Die Daten stehen getrennt in `agent-memories.json` und `notes.json`. Konto und Persona werden serverseitig bestimmt.
+
+Beide Gruppen verwenden dieselben Operationen mit dem Präfix `memory_` bzw. `note_`:
+
+- `list` liefert IDs und Titel, `search` sucht nach einem Text in Titel und Inhalt ohne Beachtung der Großschreibung und liefert ebenfalls IDs und Titel.
+- `read` liest den Eintrag per ID oder eindeutigem, vollständigem Titel.
+- `create` benötigt Titel und Inhalt. `update` ersetzt per ID nur die angegebenen Felder. `delete` löscht per ID.
+- `summarize` wählt lokal bis zu drei aussagekräftige Sätze des Eintrags aus (maximal 480 Zeichen plus Auslassungszeichen). Das Original bleibt unverändert; dafür gibt es keinen separaten Modellaufruf.
+
+**Beim Chatstart automatisch alle Memory-Titel abrufen** ist eine separate, standardmäßig ausgeschaltete Option. Chat1 führt `memory_list_all_at_new_chat` einmal je aktivierter Persona im neuen Chat vor der ersten Nachricht aus, unabhängig vom normalen `memory_list`. Dieses Start-Tool kann das Modell nicht selbst auslösen. Nur die Titel stehen als damaliges Ergebnis im Verlauf, nicht im Systemprompt. Beim Neuladen werden sie nicht aktualisiert. Der Agent kann Details über `memory_read` nachlesen, wenn diese Funktion freigegeben ist. Auch die Titelliste ist für Leser mit Zugriff auf diesen Teil des Verlaufs sichtbar.
+
+Schreibe den Titel so, dass die Kernaussage auch ohne den Inhalt verständlich ist. Er darf ein ganzer Satz sein. Setze die wichtigsten Suchbegriffe in Klammern ans Ende. In `content` stehen die Details, die der Agent bei Bedarf nachlesen kann.
+
+**Fiktives Beispiel – Titel und Inhalt einer Erinnerung:**
+
+```json
+{
+  "title": "Garten: Nora zieht auf ihrem Ostbalkon Küchenkräuter im Halbschatten (Balkongarten Petersilie Schnittlauch Minze)",
+  "content": "Der Balkon bekommt nur bis etwa zehn Uhr direkte Sonne. Petersilie und Schnittlauch wachsen zusammen in einem 60 cm langen Kasten. Die Minze steht in einem eigenen Topf, weil sie sich sonst zu stark ausbreitet. Bei Pflanzvorschlägen für Nora berücksichtigen, dass sie die Kästen nur von der Balkonseite aus gießen kann."
+}
+```
+
+**Ergebnis beim Chatstart** (ohne IDs, Detailtexte oder weitere Felder):
+
+```json
+[
+  "Garten: Nora zieht auf ihrem Ostbalkon Küchenkräuter im Halbschatten (Balkongarten Petersilie Schnittlauch Minze)"
+]
+```
+
+Das [PHP-Beispiel](examples/memory.php) lässt sich mit `php examples/memory.php` ausführen. Es verwendet nur die fiktiven Daten oben.
 
 ### Owner, Freigaben und Gäste
 
@@ -165,6 +207,7 @@ Chat1 streamt Antworten per Server-Sent Events (SSE) über einen authentifiziert
 
 - **Daten außerhalb des Webroots:** Nicht allein auf `.htaccess` und korrekte Proxy-Regeln verlassen. Den Datenordner außerhalb der öffentlich ausgelieferten Pfade ablegen und App-Prozesse mit eigenen, minimalen Dateirechten betreiben.
 - **Dateizugriffe und Skalierung:** `users.json` ist ein gemeinsamer Engpass. Für zuverlässige Schreibzugriffe sind eine stabile Sperrdatei, atomarer Austausch im selben Dateisystem und Wiederherstellung nach Teilfehlern nötig. Mehrere Server brauchen zusätzlich eine abgestimmte Speicherstrategie.
+- **Schreibende Tools:** Die Datei des Eintrags und der Fortsetzungszustand des Chats werden getrennt gespeichert. Für einen Produktivbetrieb auch Prozessabbrüche zwischen beiden Schreibvorgängen durch transaktionale Speicherung oder idempotente Aufrufe absichern. Eine Löschung entfernt keine früheren Kopien in Chatverläufen.
 - **Geteilte Chats:** Für die Seitenleiste liest der PoC die Chatdateien, statt einen separaten Teilnehmerindex zu pflegen. Live-Updates verwenden kurze, berechtigungsgeprüfte Abfragen; bei vielen gleichzeitigen Nutzern sollte das effizienter umgesetzt werden.
 - **Kurze IDs und Benutzertrennung:** Vier Hex-Zeichen sind leicht aufzuzählen. Für öffentlich sichtbare IDs längere Zufallswerte verwenden und in jedem Fall jeden Zugriff pro Konto autorisieren.
 - **Anmeldung und Browser-Sicherheit:** Sichere Session-Cookies, CSRF-Schutz, Schutz gegen Brute Force, Eingabeprüfung und kontextgerechtes HTML-Escaping prüfen und den Schutz pro Deployment erweitern. Version 1 verwendet Session-Cookies, CSRF-Tokens, ein einfaches Login-Limit und rendert Chattext ohne HTML.

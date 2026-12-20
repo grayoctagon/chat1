@@ -330,7 +330,7 @@ function deleteAgent(string $user, string $id): void
 }
 
 function complete(array $agent, array $messages, array $config, array $personas, string $timezone,
-    ?callable $onDelta, ?callable $onTool): array
+    ?callable $onDelta, ?callable $onTool, array $runtime = []): array
 {
     if (agentProblems($agent, $config) !== []) {
         throw new Problem('Die Einstellungen dieses Agenten sind nicht vollständig oder nicht freigegeben.', 422);
@@ -338,6 +338,21 @@ function complete(array $agent, array $messages, array $config, array $personas,
     $context = [];
     $bytes = 0;
     foreach (array_reverse(array_slice($messages, -30)) as $message) {
+        if (isset($message['startup_persona'])) {
+            $activity = $message['tool_activity'][0];
+            $id = 'call_' . $message['id'];
+            $fn = ['name' => $activity['name'], 'arguments' => $activity['arguments_json']];
+            // Reverse order here because the context is built newest first.
+            if ($agent['protocol'] === 'responses') {
+                $context[] = ['type' => 'function_call_output', 'call_id' => $id, 'output' => $activity['result_json']];
+                $context[] = ['type' => 'function_call', 'call_id' => $id] + $fn;
+            } else {
+                $context[] = ['role' => 'tool', 'tool_call_id' => $id, 'content' => $activity['result_json']];
+                $context[] = ['role' => 'assistant', 'content' => null, 'tool_calls' => [
+                    ['type' => 'function', 'id' => $id, 'function' => $fn]]];
+            }
+            continue;
+        }
         $bytes += strlen($message['content']);
         if ($bytes > 96000) {
             break;
@@ -362,7 +377,8 @@ function complete(array $agent, array $messages, array $config, array $personas,
             $payload['reasoning_effort'] = $agent['reasoning_effort'];
         }
     }
-    $context = ['timezone' => $timezone, 'default_timezone' => $config['timezone'] ?? 'UTC'];
+    $context = ['timezone' => $timezone, 'default_timezone' => $config['timezone'] ?? 'UTC',
+        'persona_id' => $agent['persona_id'] ?? ''] + $runtime;
     $request = static fn(array $body, ?callable $delta): array =>
         requestModelRound($endpoint, $agent['api_token'], $body, $delta);
     return toolConversation($payload, agentTools($agent, $personas), $context, $request, $onDelta, $onTool);

@@ -50,6 +50,8 @@ function toolActivityView(array $activity): array
         ',"arguments":' . $args . ',"result":' . $result . '}');
     $state = match ($status) {
         'running' => 'läuft …',
+        'pending' => 'wartet auf Bestätigung',
+        'denied' => 'abgelehnt',
         'done' => (toolCatalog()[$name]['success'] ?? 'erledigt') . ' ✓',
         default => 'fehlgeschlagen ✕',
     };
@@ -213,6 +215,24 @@ function chatReferenceFields(array $chat, string $share = ''): void
     <?php
 }
 
+function approvalForm(string $csrf, array $chat, ?array $item): void
+{
+    ?>
+    <form action="./" method="post" class="approval stack" data-approval>
+        <?php actionFields($csrf, 'tool_decision'); chatReferenceFields($chat); ?>
+        <input type="hidden" name="turn_id" value="<?= e($item['turn'] ?? '') ?>">
+        <input type="hidden" name="approval_id" value="<?= e($item['id'] ?? '') ?>">
+        <strong><?= e($item ? $item['agent'] . ' · Anfrage von ' . $item['writer'] : '') ?></strong>
+        <p><?= e($item['request']['summary'] ?? '') ?></p>
+        <pre><code><?= e($item['request']['detail'] ?? '') ?></code></pre>
+        <div class="actions">
+            <button type="submit" class="primary" name="decision" value="allow">Erlauben</button>
+            <button type="submit" name="decision" value="deny">Ablehnen</button>
+        </div>
+    </form>
+    <?php
+}
+
 function conversation(string $csrf, array $chat, array $access, array $agents, array $config, ?string $error,
     string $share, ?string $newLink = null, ?string $accessTab = null): void
 {
@@ -229,6 +249,7 @@ function conversation(string $csrf, array $chat, array $access, array $agents, a
     }
     $messages = visibleChatMessages($chat, $access);
     $pending = pendingChatTurn($chat, $access);
+    $waiting = isset($chat['tool_turns'][$pending]['approval']);
     $url = './' . chatUrl($chat['owner_id'], $chat['id'], $share);
     $updates = $url . '&view=chat_updates';
     ?>
@@ -263,6 +284,12 @@ function conversation(string $csrf, array $chat, array $access, array $agents, a
             <?php endforeach; ?>
         </div>
         <div data-stream-preview></div>
+        <?php if ($access['manage']): ?>
+            <div data-approvals aria-live="polite">
+                <?php foreach (chatApprovals($chat, $access) as $item) approvalForm($csrf, $chat, $item); ?>
+            </div>
+            <template id="approval-template"><?php approvalForm($csrf, $chat, null); ?></template>
+        <?php endif; ?>
         <div class="composer">
             <?php if ($accessTab === null): ?><?php feedback($error); ?><?php endif; ?>
             <p class="feedback" data-stream-error role="alert" hidden></p>
@@ -274,14 +301,14 @@ function conversation(string $csrf, array $chat, array $access, array $agents, a
                 <?php if ($mentions !== []): ?>
                     <p class="hint">Agenten erwähnen: <?= e(implode(', ', $mentions)) ?></p>
                 <?php endif; ?>
-                <form action="./" method="post" class="stack" data-send>
+                <form action="./" method="post" class="stack" data-send<?= $waiting ? ' data-waiting' : '' ?>>
                     <?php actionFields($csrf, $pending === null ? 'send' : 'retry'); ?>
                     <?php chatReferenceFields($chat, $share); ?>
                     <input type="hidden" name="turn_id" value="<?= e($pending ?? bin2hex(random_bytes(16))) ?>">
                     <input type="hidden" name="timezone" value="">
                     <label<?= $pending !== null ? ' hidden' : '' ?>>Nachricht<textarea required name="message" rows="3"
                         maxlength="12000" placeholder="Nachricht schreiben"<?= $pending !== null ? ' disabled' : '' ?>></textarea></label>
-                    <button class="primary"><?= $pending === null ? 'Senden' : 'Antwort erneut versuchen' ?></button>
+                    <button class="primary"<?= $waiting ? ' disabled' : '' ?>><?= $waiting ? 'Wartet auf Bestätigung' : ($pending === null ? 'Senden' : 'Antwort erneut versuchen') ?></button>
                 </form>
             <?php endif; ?>
         </div>
@@ -562,16 +589,46 @@ function personaEditor(string $csrf, array $persona): void
             <p class="hint">Änderungen gelten ab der nächsten Anfrage für alle zugeordneten Agenten, auch in bestehenden Chats.</p>
             <fieldset class="persona-tools">
                 <legend>Tools</legend>
-                <input type="hidden" name="tools_present" value="1">
-                <?php foreach (toolCatalog() as $name => $tool): ?>
-                    <label class="check">
-                        <input type="checkbox" name="tools[]" value="<?= e($name) ?>"<?= in_array($name, $persona['tools'] ?? [], true) ? ' checked' : '' ?>>
-                        <?= e($tool['label']) ?>
-                    </label>
+                <p class="hint">Nur der Chat-Owner kann Aufrufe bestätigen. Ergebnisse sind im Chatverlauf sichtbar.</p>
+                <?php foreach (personaToolGroups() as $key => $group): ?>
+                    <details class="tool-group" data-intro="<?= e($group['intro']) ?>">
+                        <summary><?= e($group['label']) ?></summary>
+                        <?php foreach ($group['tools'] as $name => $label):
+                            $mode = !in_array($name, $persona['tools'] ?? [], true) ? 'off'
+                                : (in_array($name, $persona['confirm_tools'] ?? [], true) ? 'confirm' : 'auto'); ?>
+                            <label class="tool-mode">
+                                <span><?= e(explode(' · ', $label, 2)[1] ?? $label) ?><small><?= e($name) ?></small></span>
+                                <select name="tool_modes[<?= e($name) ?>]" data-hint="<?= e($group['hints'][$name]) ?>">
+                                    <?php foreach (['off' => 'Deaktiviert', 'confirm' => 'Mit Bestätigung', 'auto' => 'Automatisch'] as $value => $text): ?>
+                                        <option value="<?= $value ?>"<?= $mode === $value ? ' selected' : '' ?>><?= $text ?></option>
+                                    <?php endforeach; ?>
+                                </select>
+                            </label>
+                        <?php endforeach; ?>
+                        <?php if ($key === 'memory'): ?>
+                            <label class="check"><input type="checkbox" name="memory_start" value="1"<?= !empty($persona['memory_start']) ? ' checked' : '' ?>>
+                                Beim Chatstart automatisch alle Memory-Titel abrufen</label>
+                            <p class="hint">Einmal pro neuem Chat, unabhängig von „Auflisten“. Nur die Titel stehen dann im Verlauf.</p>
+                        <?php endif; ?>
+                        <div class="prompt-option">
+                            <label class="check"><input type="checkbox" name="append_groups[]" value="<?= e($key) ?>"<?= in_array($key, $persona['append_groups'] ?? [], true) ? ' checked' : '' ?>>
+                                Beschreibung an Systemprompt anhängen</label>
+                            <button type="button" class="model-info" data-tool-info="<?= e($key) ?>" aria-haspopup="dialog"
+                                aria-label="Prompt-Zusatz für <?= e($group['label']) ?> anzeigen">ℹ️</button>
+                        </div>
+                        <div class="hint tool-tooltip" role="tooltip" hidden></div>
+                    </details>
                 <?php endforeach; ?>
             </fieldset>
             <div class="actions"><button class="primary">Persona speichern</button><a href="./?view=settings#personas">Abbrechen</a></div>
         </form>
+        <dialog class="model-dialog" id="tool-description" aria-labelledby="tool-heading">
+            <div class="panel-header"><h2 id="tool-heading">Zusatz zum Systemprompt</h2>
+                <form method="dialog"><button>Schließen</button></form></div>
+            <textarea rows="12" readonly aria-label="Prompt-Zusatz"></textarea>
+            <button type="button" data-copy-description>Kopieren</button>
+            <p class="hint" role="status"></p>
+        </dialog>
     </section>
     <?php
 }

@@ -1,6 +1,7 @@
 <?php
 declare(strict_types=1);
 if (!defined('CHAT1')) { http_response_code(404); exit; }
+require_once __DIR__ . '/approvals.php';
 
 function chatPath(string $owner, string $id): string
 {
@@ -41,17 +42,24 @@ function createChat(array $account, array $config, array $agentIds): string
 {
     $owner = $account['id'];
     $participants = [['type' => 'user', 'id' => $owner, 'nickname' => $account['username']]];
-    $available = $agentIds === [] ? [] : array_column(agents($owner), null, 'id');
+    $settings = $agentIds === [] ? [] : userSettings($owner);
+    $available = array_column($settings['agents'] ?? [], null, 'id');
+    $personas = array_column($settings['personas'] ?? [], null, 'id');
+    $starts = [];
     foreach ($agentIds as $id) {
         $agent = is_string($id) ? ($available[$id] ?? null) : null;
         if ($agent === null || !agentAvailableForNewChat($agent, $config)) {
             throw new Problem('Bitte jeden einsatzbereiten eigenen Agenten höchstens einmal auswählen.', 422);
         }
         $participants[] = ['type' => 'agent', 'id' => $agent['id'], 'nickname' => $agent['nickname']];
+        $personaId = $agent['persona_id'] ?? '';
+        if (!empty($personas[$personaId]['memory_start'])) {
+            $starts[$personaId] = $personas[$personaId]['name'];
+        }
         unset($available[$id]);
     }
     $dir = userDir($owner) . '/chats';
-    return locked($dir . '/create.lock', static function () use ($owner, $participants, $dir): string {
+    return locked($dir . '/create.lock', static function () use ($owner, $participants, $dir, $starts): string {
         do {
             $id = bin2hex(random_bytes(16));
             $path = $dir . '/' . $id . '.json';
@@ -60,9 +68,27 @@ function createChat(array $account, array $config, array $agentIds): string
         writeJson($path, ['schema_version' => 1, 'id' => $id, 'owner_id' => $owner,
             'title' => 'Neuer Chat',
             'created_at' => $now, 'updated_at' => $now, 'participants' => $participants,
-            'shares' => [], 'messages' => []]);
+            'shares' => [], 'messages' => initialMemoryMessages($owner, $starts)]);
         return $id;
     });
+}
+
+// This opt-in runs only at creation, not on reload and not as a model-callable function.
+function initialMemoryMessages(string $owner, array $starts): array
+{
+    $messages = [];
+    foreach ($starts as $persona => $name) {
+        $start = hrtime(true);
+        $titles = array_column(recordOperation($owner, $persona, 'memory', 'list', []), 'title');
+        $row = ['name' => 'memory_list_all_at_new_chat', 'arguments_json' => '{}', 'step' => 0,
+            'label' => 'Memory-Titel beim Chatstart', 'status' => 'done',
+            'result_json' => json_encode($titles, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR),
+            'duration_ms' => (hrtime(true) - $start) / 1e6];
+        $messages[] = ['id' => bin2hex(random_bytes(16)), 'role' => 'assistant', 'author_id' => $persona,
+            'startup_persona' => $persona, 'nickname' => $name, 'content' => '', 'created_at' => chatTime(),
+            'tool_activity' => [$row]];
+    }
+    return $messages;
 }
 
 function editOwnedChat(array $account, string $owner, string $id, string $action): array
@@ -181,12 +207,18 @@ function mentionedAgents(array $chat, array $agents, string $text, array $config
     return $targets;
 }
 
-function replyContext(array $chat, array $access, string $turn, string $agentId): array
+function replyContext(array $chat, array $access, string $turn, string $agentId, ?string $personaId = null): array
 {
     $context = [];
     $passedTurn = false;
     $direct = directChatAgentId($chat) !== null;
     foreach (visibleChatMessages($chat, $access) as $message) {
+        if (isset($message['startup_persona'])) {
+            if ($message['startup_persona'] === $personaId) {
+                $context[] = $message;
+            }
+            continue;
+        }
         if (!$passedTurn || ($message['reply_to'] ?? null) === $turn) {
             $ownReply = $message['role'] === 'assistant' && $message['author_id'] === $agentId;
             $ownerMessage = $message['role'] === 'user' && $message['author_id'] === $chat['owner_id']
@@ -225,12 +257,42 @@ function sendTurn(?array $account, string $owner, string $chatId, string $share,
         $agentList = $preferences['agents'] ?? [];
         $personas = array_column($preferences['personas'] ?? [], null, 'id');
         $messageIndex = array_search($turn, array_column($chat['messages'], 'id'), true);
+        $saved = $chat['tool_turns'][$turn] ?? null;
+        $decision = null;
+        if (($_POST['action'] ?? '') === 'tool_decision') {
+            if (!$access['manage']) {
+                throw new Problem('Nur der Chat-Owner kann Tool-Aufrufe bestätigen.', 403);
+            }
+            $decision = field('decision', 8);
+            if (!isset($saved['approval']) || !hash_equals($saved['approval']['id'], field('approval_id', 32))
+                || !in_array($decision, ['allow','deny'], true)) {
+                throw new Problem('Diese Freigabe ist nicht mehr offen.', 409);
+            }
+        } elseif (isset($saved['approval'])) {
+            throw new Problem('Dieser Tool-Aufruf wartet auf die Entscheidung des Chat-Owners.', 409);
+        }
         if ($retry) {
             $message = $messageIndex !== false ? $chat['messages'][$messageIndex] : null;
-            if ($message === null || !turnBelongsTo($message, $access) || !messageInWindow($message, $access)) {
+            if ($message === null || ($decision === null && !turnBelongsTo($message, $access)) || !messageInWindow($message, $access)) {
                 throw new Problem('Diese Nachricht kann nicht erneut gesendet werden.', 404);
             }
             $targets = unansweredAgents($chat, $message);
+            if ($saved !== null) {
+                $writer = writerAccess($chat, $message);
+                $agent = findAgent($agentList, $saved['agent']);
+                if ($writer === null || !messageInWindow($message, $writer) || ($targets[0] ?? null) !== $saved['agent']
+                    || !$agent || !agentAvailableForNewChat($agent, $config)
+                    || $saved['binding'] !== toolBinding($agent, $personas, $writer)) {
+                    // A stale request cannot be approved or forwarded to another model.
+                    clearToolTurn($chat, $turn);
+                    $chat['messages'][$messageIndex]['reply_agents'] = array_values(array_diff(
+                        $message['reply_agents'] ?? [], [$saved['agent']]));
+                    writeJson($path, $chat);
+                    throw new Problem('Freigabe oder Agent geändert. Der offene Aufruf wurde verworfen.', 409);
+                }
+                $access = $writer;
+                $timezone = $saved['timezone'];
+            }
         } else {
             if ($messageIndex !== false) {
                 return; // A resubmitted form never starts another inference.
@@ -255,7 +317,7 @@ function sendTurn(?array $account, string $owner, string $chatId, string $share,
             if (!messageInWindow($message, $access)) {
                 $targets = $message['reply_agents'] = [];
             }
-            if ($chat['messages'] === [] && empty($chat['title_edited'])) {
+            if (!in_array('user', array_column($chat['messages'], 'role'), true) && empty($chat['title_edited'])) {
                 preg_match('/^.{1,55}/us', preg_replace('/\s+/u', ' ', $text), $title);
                 $chat['title'] = $title[0] ?? 'Neuer Chat';
             }
@@ -296,8 +358,16 @@ function sendTurn(?array $account, string $owner, string $chatId, string $share,
                     $emit(['type' => 'tool', 'activity' => $activity, 'created_at' => chatTime()]);
                 };
             }
-            $answer = complete($agent, replyContext($chat, $access, $turn, $agentId), $config,
-                $personas, $timezone, $onDelta, $onTool);
+            $runtime = ['owner' => $owner, 'resume' => $saved['state'] ?? null, 'decision' => $decision,
+                'authorize' => authorizeTool($owner, $agent, $personas),
+                'checkpoint' => toolCheckpoint($chat, $path, $turn, $agent, $personas, $message, $timezone)];
+            $answer = complete($agent, replyContext($chat, $access, $turn, $agentId, $agent['persona_id'] ?? null), $config,
+                $personas, $timezone, $onDelta, $onTool, $runtime);
+            if (isset($answer['waiting'])) {
+                return;
+            }
+            clearToolTurn($chat, $turn);
+            $saved = $decision = null;
             $chat['messages'][] = ['id' => bin2hex(random_bytes(16)), 'role' => 'assistant', 'author_id' => $agentId,
                 'nickname' => $agent['nickname'], 'created_at' => chatTime(), 'reply_to' => $turn] + $answer;
             $chat['updated_at'] = $chat['messages'][array_key_last($chat['messages'])]['created_at'];

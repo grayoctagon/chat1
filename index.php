@@ -80,7 +80,7 @@ try {
     $modelLookup = $method === 'POST' && ($_POST['action'] ?? null) === 'list_agent_models';
     $historyEdit = $method === 'POST' && in_array($_POST['action'] ?? null, ['rename_chat', 'delete_chat'], true);
     $chatStream = $method === 'POST' && ($_SERVER['HTTP_ACCEPT'] ?? '') === 'text/event-stream'
-        && in_array($_POST['action'] ?? null, ['send', 'retry'], true);
+        && in_array($_POST['action'] ?? null, ['send', 'retry', 'tool_decision'], true);
     $settings = ($_GET['view'] ?? null) === 'settings';
     $updates = ($_GET['view'] ?? null) === 'chat_updates';
     $chatId = is_string($_GET['chat'] ?? null) ? $_GET['chat'] : '';
@@ -176,6 +176,7 @@ try {
                     redirect(chatUrl($owner, $chatId) . '#chat-access');
                 case 'send':
                 case 'retry':
+                case 'tool_decision':
                     $chatId = field('chat_id', 32);
                     $owner = field('chat_owner', 128) ?: ($user['id'] ?? '');
                     $share = field('share_id', 32);
@@ -185,9 +186,9 @@ try {
                     }
                     session_write_close();
                     if ($chatStream) {
-                        streamChatTurn($user, $owner, $chatId, $share, $action === 'retry', $config);
+                        streamChatTurn($user, $owner, $chatId, $share, $action !== 'send', $config);
                     }
-                    sendTurn($user, $owner, $chatId, $share, $action === 'retry', $config);
+                    sendTurn($user, $owner, $chatId, $share, $action !== 'send', $config);
                     redirect(chatUrl($owner, $chatId, $share));
                 default:
                     throw new Problem('Unbekannte Aktion.', 400);
@@ -233,7 +234,9 @@ try {
         session_write_close();
         $visible = visibleChatMessages($chat, $access);
         $title = chatTitle($chat, $access);
-        $version = hash('sha256', json_encode([$title, array_column($visible, 'id')], JSON_THROW_ON_ERROR));
+        $approvals = chatApprovals($chat, $access);
+        $waiting = isset($chat['tool_turns'][pendingChatTurn($chat, $access)]['approval']);
+        $version = hash('sha256', json_encode([$title, array_column($visible, 'id'), array_column($approvals, 'id'), $waiting], JSON_THROW_ON_ERROR));
         if (($_GET['version'] ?? null) === $version) {
             http_response_code(204);
             exit;
@@ -242,7 +245,7 @@ try {
             'nickname' => chatMessageNickname($chat, $m),
             'content' => $m['content'], 'role' => $m['role'], 'created_at' => $m['created_at'],
         ] + (isset($m['tool_activity']) ? ['tool_activity' => array_map('toolActivityView', $m['tool_activity'])] : []), $visible);
-        jsonResponse(['version' => $version, 'title' => $title, 'messages' => $messages]);
+        jsonResponse(compact('version', 'title', 'messages', 'approvals', 'waiting'));
     }
     $newLink = null;
     $createdShare = $_SESSION['new_chat_share'] ?? null;

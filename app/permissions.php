@@ -95,8 +95,12 @@ function visibleChatMessages(array $chat, array $access): array
 function chatTitle(array $chat, array $access): string
 {
     // The title is an excerpt of the first message and must respect history access too.
-    return $chat['messages'] === [] || messageInWindow($chat['messages'][0], $access)
-        ? $chat['title'] : 'Geteilter Chat';
+    foreach ($chat['messages'] as $message) {
+        if (!isset($message['startup_persona'])) {
+            return messageInWindow($message, $access) ? $chat['title'] : 'Geteilter Chat';
+        }
+    }
+    return $chat['title'];
 }
 
 function historyDate(string $name, DateTimeZone $timezone): ?string
