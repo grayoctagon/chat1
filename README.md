@@ -82,24 +82,30 @@ Beide Gruppen verwenden dieselben Operationen mit dem Präfix `memory_` bzw. `no
 - `create` benötigt Titel und Inhalt. `update` ersetzt per ID nur die angegebenen Felder. `delete` löscht per ID.
 - `summarize` wählt lokal bis zu drei aussagekräftige Sätze des Eintrags aus (maximal 480 Zeichen plus Auslassungszeichen). Das Original bleibt unverändert; dafür gibt es keinen separaten Modellaufruf.
 
-**Beim Chatstart automatisch alle Memory-Titel abrufen** ist eine separate, standardmäßig ausgeschaltete Option. Chat1 führt `memory_list_all_at_new_chat` einmal je aktivierter Persona im neuen Chat vor der ersten Nachricht aus, unabhängig vom normalen `memory_list`. Dieses Start-Tool kann das Modell nicht selbst auslösen. Nur die Titel stehen als damaliges Ergebnis im Verlauf, nicht im Systemprompt. Beim Neuladen werden sie nicht aktualisiert. Der Agent kann Details über `memory_read` nachlesen, wenn diese Funktion freigegeben ist. Auch die Titelliste ist für Leser mit Zugriff auf diesen Teil des Verlaufs sichtbar.
+**Beim Chatstart automatisch Memories auflisten** ist standardmäßig ausgeschaltet. Ist die Option aktiv, ruft Chat1 vor der ersten Nachricht einmal pro Persona `memory_list` auf. Im Verlauf heißt dieser automatische Aufruf `memory_list_all_at_new_chat`. Beide liefern dieselben IDs und Titel ohne Detailtexte. Ob der Agent selbst `memory_list` aufrufen darf, stellst du separat unter „Auflisten“ ein.
+
+Die Liste ist für alle Leser dieses Teils des Verlaufs sichtbar und steht nicht im Systemprompt. Beim Neuladen bleibt das damalige Ergebnis unverändert, auch bei älteren Chats mit reinen Titellisten. Der Agent kann Details per ID über `memory_read` nachlesen, wenn diese Funktion freigegeben ist.
 
 Schreibe den Titel so, dass die Kernaussage auch ohne den Inhalt verständlich ist. Er darf ein ganzer Satz sein. Setze die wichtigsten Suchbegriffe in Klammern ans Ende. In `content` stehen die Details, die der Agent bei Bedarf nachlesen kann.
 
-**Fiktives Beispiel – Titel und Inhalt einer Erinnerung:**
+**Fiktives Beispiel einer Erinnerung:**
 
 ```json
 {
+  "id": "f2a4d8c0b763451e9f081a6b27dc539e",
   "title": "Garten: Nora zieht auf ihrem Ostbalkon Küchenkräuter im Halbschatten (Balkongarten Petersilie Schnittlauch Minze)",
   "content": "Der Balkon bekommt nur bis etwa zehn Uhr direkte Sonne. Petersilie und Schnittlauch wachsen zusammen in einem 60 cm langen Kasten. Die Minze steht in einem eigenen Topf, weil sie sich sonst zu stark ausbreitet. Bei Pflanzvorschlägen für Nora berücksichtigen, dass sie die Kästen nur von der Balkonseite aus gießen kann."
 }
 ```
 
-**Ergebnis beim Chatstart** (ohne IDs, Detailtexte oder weitere Felder):
+**Ergebnis von `memory_list` und `memory_list_all_at_new_chat`:**
 
 ```json
 [
-  "Garten: Nora zieht auf ihrem Ostbalkon Küchenkräuter im Halbschatten (Balkongarten Petersilie Schnittlauch Minze)"
+  {
+    "id": "f2a4d8c0b763451e9f081a6b27dc539e",
+    "title": "Garten: Nora zieht auf ihrem Ostbalkon Küchenkräuter im Halbschatten (Balkongarten Petersilie Schnittlauch Minze)"
+  }
 ]
 ```
 

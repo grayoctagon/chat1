@@ -11,10 +11,12 @@ if (PHP_SAPI !== 'cli') {
 // End it with the most useful search terms in parentheses.
 $memories = [
     [
+        'id' => 'f2a4d8c0b763451e9f081a6b27dc539e',
         'title' => 'Garten: Nora zieht auf ihrem Ostbalkon Küchenkräuter im Halbschatten (Balkongarten Petersilie Schnittlauch Minze)',
         'content' => 'Der Balkon bekommt nur bis etwa zehn Uhr direkte Sonne. Petersilie und Schnittlauch wachsen zusammen in einem 60 cm langen Kasten. Die Minze steht in einem eigenen Topf, weil sie sich sonst zu stark ausbreitet. Bei Pflanzvorschlägen für Nora berücksichtigen, dass sie die Kästen nur von der Balkonseite aus gießen kann.',
     ],
 ];
 
-// memory_list_all_at_new_chat: expose only the titles, not the underlying records.
-echo json_encode(array_column($memories, 'title'), JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE | JSON_PRETTY_PRINT), PHP_EOL;
+// Both memory_list and its chat-start alias return IDs and titles, never full records.
+$list = array_map(static fn(array $item): array => ['id' => $item['id'], 'title' => $item['title']], $memories);
+echo json_encode($list, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE | JSON_PRETTY_PRINT), PHP_EOL;

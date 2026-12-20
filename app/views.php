@@ -607,8 +607,8 @@ function personaEditor(string $csrf, array $persona): void
                         <?php endforeach; ?>
                         <?php if ($key === 'memory'): ?>
                             <label class="check"><input type="checkbox" name="memory_start" value="1"<?= !empty($persona['memory_start']) ? ' checked' : '' ?>>
-                                Beim Chatstart automatisch alle Memory-Titel abrufen</label>
-                            <p class="hint">Einmal pro neuem Chat, unabhängig von „Auflisten“. Nur die Titel stehen dann im Verlauf.</p>
+                                Beim Chatstart automatisch Memories auflisten</label>
+                            <p class="hint">Wie „Auflisten“: IDs und Titel, ohne Inhalte. Einmal pro neuem Chat, unabhängig vom Zugriff des Agenten auf „Auflisten“.</p>
                         <?php endif; ?>
                         <div class="prompt-option">
                             <label class="check"><input type="checkbox" name="append_groups[]" value="<?= e($key) ?>"<?= in_array($key, $persona['append_groups'] ?? [], true) ? ' checked' : '' ?>>

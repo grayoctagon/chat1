@@ -79,11 +79,11 @@ function initialMemoryMessages(string $owner, array $starts): array
     $messages = [];
     foreach ($starts as $persona => $name) {
         $start = hrtime(true);
-        $titles = array_column(recordOperation($owner, $persona, 'memory', 'list', []), 'title');
+        // Same handler and serialization as memory_list; only the trigger differs.
+        $result = executeChatTool(toolCatalog()['memory_list'], '{}', ['owner' => $owner, 'persona_id' => $persona]);
         $row = ['name' => 'memory_list_all_at_new_chat', 'arguments_json' => '{}', 'step' => 0,
-            'label' => 'Memory-Titel beim Chatstart', 'status' => 'done',
-            'result_json' => json_encode($titles, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR),
-            'duration_ms' => (hrtime(true) - $start) / 1e6];
+            'label' => 'Memory-Liste beim Chatstart',
+            'duration_ms' => (hrtime(true) - $start) / 1e6] + $result;
         $messages[] = ['id' => bin2hex(random_bytes(16)), 'role' => 'assistant', 'author_id' => $persona,
             'startup_persona' => $persona, 'nickname' => $name, 'content' => '', 'created_at' => chatTime(),
             'tool_activity' => [$row]];
