@@ -13,6 +13,7 @@ header("Content-Security-Policy: default-src 'self'; object-src 'none'; base-uri
 require __DIR__ . '/app/storage.php';
 require __DIR__ . '/app/auth.php';
 require __DIR__ . '/app/tools.php';
+require __DIR__ . '/app/record_library.php';
 require __DIR__ . '/app/personas.php';
 require __DIR__ . '/app/agents.php';
 require __DIR__ . '/app/responses.php';
@@ -77,6 +78,7 @@ try {
     $user = sessionUser();
     $csrf = $_SESSION['csrf'];
     $method = $_SERVER['REQUEST_METHOD'];
+    $libraryRequest = $method === 'POST' && in_array($_POST['action'] ?? null, ['records_list', 'records_import'], true);
     $modelLookup = $method === 'POST' && ($_POST['action'] ?? null) === 'list_agent_models';
     $historyEdit = $method === 'POST' && in_array($_POST['action'] ?? null, ['rename_chat', 'delete_chat'], true);
     $chatStream = $method === 'POST' && ($_SERVER['HTTP_ACCEPT'] ?? '') === 'text/event-stream'
@@ -92,7 +94,8 @@ try {
     $editPersona = null;
     try {
         if ($method === 'POST') {
-            if ((int) ($_SERVER['CONTENT_LENGTH'] ?? 0) > 65536) {
+            $maxRequest = ($_POST['action'] ?? '') === 'records_import' ? RECORD_IMPORT_BYTES + 8192 : 65536;
+            if ((int) ($_SERVER['CONTENT_LENGTH'] ?? 0) > $maxRequest) {
                 throw new Problem('Die Anfrage ist zu groß.', 413);
             }
             if (!hash_equals($csrf, field('csrf', 64))) {
@@ -114,6 +117,10 @@ try {
                 throw new Problem('Bitte melde dich zuerst an.', 401);
             }
             switch ($action) {
+                case 'records_list':
+                case 'records_import':
+                    session_write_close();
+                    jsonResponse(recordLibrary($user['id'], $action === 'records_import'));
                 case 'logout':
                     logout();
                     redirect();
@@ -205,7 +212,7 @@ try {
             };
         }
     } catch (Problem $failure) {
-        if ($modelLookup || $chatStream || $historyEdit) {
+        if ($modelLookup || $chatStream || $historyEdit || $libraryRequest) {
             jsonResponse(['error' => $failure->getMessage()], $failure->getCode());
         }
         http_response_code($failure->getCode());

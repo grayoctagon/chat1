@@ -508,6 +508,9 @@ function settingsContent(array $user, string $csrf, array $agents, ?array $edit,
     <?php if ($edit !== null) agentEditor($csrf, $edit, $config, $personas); ?>
     <?php personaList($csrf, $personas, $agents); ?>
     <?php if ($editPersona !== null) personaEditor($csrf, $editPersona); ?>
+    <?php recordPanel($csrf, 'memory', $personas); ?>
+    <?php recordPanel($csrf, 'note', []); ?>
+    <script defer src="<?= e(assetUrl('record-library.js')) ?>"></script>
     <section class="panel" id="password">
         <h2>Passwort ändern</h2>
         <p class="hint">Neues Passwort: <?= PASSWORD_MIN_BYTES ?>–<?= PASSWORD_MAX_BYTES ?> UTF-8-Bytes.</p>
@@ -521,6 +524,61 @@ function settingsContent(array $user, string $csrf, array $agents, ?array $edit,
             <button class="primary">Passwort ändern</button>
         </form>
     </section>
+    <?php
+}
+
+function recordPanel(string $csrf, string $group, array $personas): void
+{
+    $memory = $group === 'memory';
+    $id = $memory ? 'memories' : 'notes';
+    $label = $memory ? 'Memories' : 'Notizen';
+    $tabs = ['list' => 'Auflisten', 'search' => 'Suche', 'transfer' => 'Export/Import'];
+    ?>
+    <details class="panel record-library" id="<?= $id ?>" data-group="<?= $group ?>">
+        <summary><h2><?= $label ?></h2></summary>
+        <?php if ($memory && !$personas): ?>
+            <p class="hint">Keine Persona vorhanden. <a href="./?view=settings&amp;persona=new#persona-form">Persona anlegen</a></p>
+        <?php else: ?>
+            <div class="record-body" data-csrf="<?= e($csrf) ?>">
+                <?php if ($memory): ?>
+                    <label class="record-scope">Persona
+                        <select name="persona_id">
+                            <?php foreach ($personas as $persona): ?>
+                                <option value="<?= e($persona['id']) ?>"><?= e($persona['name']) ?></option>
+                            <?php endforeach; ?>
+                        </select>
+                    </label>
+                <?php endif; ?>
+                <div class="record-tabs" role="tablist" aria-label="<?= $label ?>">
+                    <?php foreach ($tabs as $tab => $text): ?>
+                        <button type="button" role="tab" data-tab="<?= $tab ?>" id="<?= $id ?>-tab-<?= $tab ?>"
+                            aria-controls="<?= $id ?>-<?= $tab ?>" aria-selected="<?= $tab === 'list' ? 'true' : 'false' ?>"
+                            tabindex="<?= $tab === 'list' ? '0' : '-1' ?>"><?= $text ?></button>
+                    <?php endforeach; ?>
+                </div>
+                <?php foreach (['list','search'] as $tab): ?>
+                    <section role="tabpanel" id="<?= $id ?>-<?= $tab ?>" aria-labelledby="<?= $id ?>-tab-<?= $tab ?>"<?= $tab === 'search' ? ' hidden' : '' ?>>
+                        <?php if ($tab === 'search'): ?>
+                            <label>In Titel und Inhalt suchen<input type="search" autocomplete="off" placeholder="Suchbegriff eingeben"></label>
+                        <?php endif; ?>
+                        <p class="hint" role="status"></p>
+                        <div data-entries></div>
+                    </section>
+                <?php endforeach; ?>
+                <section role="tabpanel" id="<?= $id ?>-transfer" aria-labelledby="<?= $id ?>-tab-transfer" hidden>
+                    <p class="hint"><?= $memory ? 'Export und Import gelten nur für die gewählte Persona.' : 'Export und Import gelten für deine persönlichen Notizen.' ?></p>
+                    <button type="button" data-export>JSON exportieren</button>
+                    <form class="stack" data-import>
+                        <label>JSON-Datei (max. 1 MB)<input type="file" name="archive" accept=".json,application/json" required></label>
+                        <p class="hint">Der Import ergänzt Einträge mit neuen IDs. Gleicher Titel und gleicher Inhalt werden übersprungen. Bestehende Einträge bleiben unverändert.</p>
+                        <button class="primary" type="submit">JSON importieren</button>
+                    </form>
+                    <p class="hint" role="status"></p>
+                </section>
+                <p class="feedback" role="alert" hidden></p>
+            </div>
+        <?php endif; ?>
+    </details>
     <?php
 }
 

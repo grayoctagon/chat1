@@ -75,6 +75,18 @@ Chat1 setzt bei Chat Completions gestreamte Aufrufe nach Index zusammen und übe
 
 **Memories** sind das Gedächtnis der Persona. Mehrere Agenten derselben Persona teilen es. **Notizen** sind das Notizbuch des Chat-Owners, z. B. für Einkaufslisten, und stehen seinen entsprechend berechtigten Personas zur Verfügung. Die Daten stehen getrennt in `agent-memories.json` und `notes.json`. Konto und Persona werden serverseitig bestimmt.
 
+#### Eigene Einträge in den Einstellungen
+
+**Memories** und **Notizen** sind zwei eigenständige, aufklappbare Bereiche. Wähle bei Memories zuerst die Persona. Notizen gehören zum angemeldeten Konto. Die Ansicht ist unabhängig von den Tool-Rechten der Agenten.
+
+- **Auflisten:** Einen Titel aufklappen, um Inhalt und ID zu sehen.
+- **Suche:** Die Liste beim Tippen nach Titel und Inhalt filtern, unabhängig von Groß- und Kleinschreibung. Der Suchtext bleibt im Browser.
+- **Export/Import:** Den gesamten ausgewählten Bestand als JSON herunterladen oder eine passende JSON-Datei (maximal 1 MB) hinzufügen. Die Suche schränkt den Export nicht ein. Um Memories zu übertragen, bei der Quellpersona exportieren, zur Zielpersona wechseln und die Datei dort importieren.
+
+Der Export enthält `schema_version: 1` und ein Array namens `memories` oder `notes` mit ID, Titel und Inhalt. Der Import vergibt neue IDs und überschreibt nichts. Einträge mit identischem Titel **und** Inhalt werden im Ziel übersprungen. Ist ein Eintrag ungültig, wird die gesamte Datei abgelehnt. Die JSON-Datei enthält die Texte im Klartext.
+
+#### Tools für Agenten
+
 Beide Gruppen verwenden dieselben Operationen mit dem Präfix `memory_` bzw. `note_`:
 
 - `list` liefert IDs und Titel, `search` sucht nach einem Text in Titel und Inhalt ohne Beachtung der Großschreibung und liefert ebenfalls IDs und Titel.

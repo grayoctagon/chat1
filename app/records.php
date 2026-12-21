@@ -43,14 +43,7 @@ function recordTools(string $group): array
                     || ($op === 'read' && count($values) !== 1) || ($op === 'update' && count($values) < 2)) {
                     throw new InvalidArgumentException();
                 }
-                foreach ($values as $key => $value) {
-                    if (!is_string($value) || !preg_match('/\S/u', $value) || str_contains($value, "\0")
-                        || strlen($value) > ($key === 'content' ? 12000 : 1024)
-                        || ($key === 'title' && preg_match('/[\p{Cc}\p{Zl}\p{Zp}]/u', $value))
-                        || ($key === 'id' && !preg_match('/\A[a-f0-9]{32}\z/', $value))) {
-                        throw new InvalidArgumentException();
-                    }
-                }
+                validateRecordFields($values);
                 return recordOperation($context['owner'], $context['persona_id'], $group, $op, $values);
             },
         ];
@@ -76,25 +69,55 @@ function recordSummary(string $content): string
         ? rtrim($match[1]) . '…' : $text;
 }
 
-function recordOperation(string $owner, string $persona, string $group, string $op, array $args): array
+function validateRecordFields(array $values): void
 {
-    if (!preg_match('/\A[0-9a-f]{32}\z/', $persona)) {
-        throw new InvalidArgumentException();
+    foreach ($values as $key => $value) {
+        if (!is_string($value) || !preg_match('/\S/u', $value) || str_contains($value, "\0")
+            || strlen($value) > ($key === 'content' ? 12000 : 1024)
+            || ($key === 'title' && preg_match('/[\p{Cc}\p{Zl}\p{Zp}]/u', $value))
+            || ($key === 'id' && !preg_match('/\A[a-f0-9]{32}\z/', $value))) {
+            throw new InvalidArgumentException();
+        }
     }
+}
+
+// All entry reads and writes (including imports) share the same lock and file format.
+function withRecordStore(string $owner, string $group, bool $write, callable $operation): array
+{
     [$file, $collection] = match ($group) {
         'memory' => ['agent-memories.json', 'memories'],
         'note' => ['notes.json', 'notes'],
     };
     $path = userDir($owner) . '/' . $file;
-    return locked($path . '.lock', static function () use ($path, $collection, $group, $persona, $op, $args): array {
+    return locked($path . '.lock', static function () use ($path, $collection, $write, $operation): array {
         $data = readJson($path);
         $rows = &$data[$collection];
         if (!is_array($rows) || !array_is_list($rows)) {
             throw new RuntimeException('Invalid collection');
         }
+        $result = $operation($rows);
+        if ($write && !isset($result['error'])) {
+            writeJson($path, $data);
+        }
+        return $result;
+    });
+}
+
+function recordInScope(array $row, string $group, string $persona): bool
+{
+    return $group === 'note' || ($row['persona_id'] ?? null) === $persona;
+}
+
+function recordOperation(string $owner, string $persona, string $group, string $op, array $args): array
+{
+    if (!preg_match('/\A[0-9a-f]{32}\z/', $persona)) {
+        throw new InvalidArgumentException();
+    }
+    $write = in_array($op, ['create', 'update', 'delete'], true);
+    return withRecordStore($owner, $group, $write, static function (array &$rows) use ($group, $persona, $op, $args): array {
         $matches = [];
         foreach ($rows as $i => $row) {
-            if ($group === 'memory' && ($row['persona_id'] ?? null) !== $persona) {
+            if (!recordInScope($row, $group, $persona)) {
                 continue;
             }
             if ($op === 'search' && !preg_match('~' . preg_quote($args['query'], '~') . '~iu', $row['title'] . "\n" . $row['content'])) {
@@ -126,12 +149,10 @@ function recordOperation(string $owner, string $persona, string $group, string $
         $id = $rows[$index]['id'];
         if ($op === 'delete') {
             array_splice($rows, $index, 1);
-            writeJson($path, $data);
             return ['id' => $id, 'deleted' => true];
         }
         if ($op === 'create' || $op === 'update') {
             $rows[$index] = array_intersect_key($args, array_flip(['title','content'])) + $rows[$index];
-            writeJson($path, $data);
             if ($op === 'update') {
                 return ['id' => $id, 'updated' => true] + $args; // Do not disclose unrequested fields.
             }
