@@ -75,9 +75,11 @@ Chat1 setzt bei Chat Completions gestreamte Aufrufe nach Index zusammen und übe
 
 **Memories** sind das Gedächtnis der Persona. Mehrere Agenten derselben Persona teilen es. **Notizen** sind das Notizbuch des Chat-Owners, z. B. für Einkaufslisten, und stehen seinen entsprechend berechtigten Personas zur Verfügung. Die Daten stehen getrennt in `agent-memories.json` und `notes.json`. Konto und Persona werden serverseitig bestimmt.
 
-#### Eigene Einträge in den Einstellungen
+#### Eigene Einträge öffnen
 
-**Memories** und **Notizen** sind zwei eigenständige, aufklappbare Bereiche. Wähle bei Memories zuerst die Persona. Notizen gehören zum angemeldeten Konto. Die Ansicht ist unabhängig von den Tool-Rechten der Agenten.
+Über **Apps → 📋 Notizen** in der Seitenleiste öffnest du deine Notizen direkt im Hauptbereich (`?view=notes`). Die Liste erscheint sofort. Zum Wechseln zurück klickst du im Verlauf auf einen Chat.
+
+In den **Einstellungen** sind **Memories** und **Notizen** zwei eigenständige, aufklappbare Bereiche. Wähle bei Memories zuerst die Persona. Beide Zugänge zu den Notizen zeigen dieselben Einträge des angemeldeten Kontos. Die Ansicht ist unabhängig von den Tool-Rechten der Agenten.
 
 - **Auflisten:** Einen Titel aufklappen, um Inhalt und ID zu sehen.
 - **Suche:** Die Liste beim Tippen nach Titel und Inhalt filtern, unabhängig von Groß- und Kleinschreibung. Der Suchtext bleibt im Browser.

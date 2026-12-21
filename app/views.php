@@ -120,11 +120,16 @@ function loginPage(string $csrf, ?string $error): void
 
 function chatPage(array $user, string $csrf, array $agents, array $list, ?array $chat, bool $settings,
     ?array $edit, array $config, ?string $error, ?string $notice, ?array $access, ?string $newLink, ?string $accessTab,
-    array $personas = [], ?array $editPersona = null): void
+    array $personas = [], ?array $editPersona = null, bool $notes = false): void
 {
     $availableAgents = array_values(array_filter($agents, static fn(array $agent): bool => agentAvailableForNewChat($agent, $config)));
     $newChatTitle = $availableAgents ? 'Neuer Chat mit ' . $availableAgents[0]['nickname'] : 'Neuer Chat ohne Agent';
-    pageHeader($settings ? 'Einstellungen' : ($chat === null ? 'Chats' : chatTitle($chat, $access)));
+    pageHeader(match (true) {
+        $settings => 'Einstellungen',
+        $notes => 'Notizen',
+        $chat !== null => chatTitle($chat, $access),
+        default => 'Chats',
+    });
     ?>
     <div class="layout">
         <aside class="sidebar" id="sidebar" aria-label="Chat-Navigation">
@@ -152,6 +157,12 @@ function chatPage(array $user, string $csrf, array $agents, array $list, ?array 
                     </div>
                 </form>
             </div>
+            <nav class="sidebar-apps" aria-label="Apps">
+                <h2>Apps</h2>
+                <div class="app-links">
+                    <a href="./?view=notes" title="Notizen" aria-label="Notizen"<?= $notes ? ' aria-current="page"' : '' ?>>📋</a>
+                </div>
+            </nav>
             <nav class="history" aria-label="Chatverlauf" data-csrf="<?= e($csrf) ?>">
                 <h2>Chats</h2>
                 <p data-history-empty<?= $list === [] ? '' : ' hidden' ?>>Keine Chats vorhanden.</p>
@@ -191,6 +202,12 @@ function chatPage(array $user, string $csrf, array $agents, array $list, ?array 
                     <?php feedback($error, $notice); ?>
                     <?php settingsContent($user, $csrf, $agents, $edit, $config, $personas, $editPersona); ?>
                 </div>
+            <?php elseif ($notes): ?>
+                <header class="chat-header"><h1>Notizen</h1></header>
+                <div class="content workspace-scroll">
+                    <?php feedback($error); ?>
+                    <?php recordPanel($csrf, 'note', [], true); ?>
+                </div>
             <?php elseif ($chat !== null): ?>
                 <?php conversation($csrf, $chat, $access, $chat['owner_id'] === $user['id'] ? $agents : agents($chat['owner_id']), $config, $error, '', $newLink, $accessTab); ?>
             <?php else: ?>
@@ -202,6 +219,9 @@ function chatPage(array $user, string $csrf, array $agents, array $list, ?array 
             <?php endif; ?>
         </main>
     </div>
+    <?php if ($settings || $notes): ?>
+        <script defer src="<?= e(assetUrl('record-library.js')) ?>"></script>
+    <?php endif; ?>
     <?php
     pageFooter();
 }
@@ -262,7 +282,7 @@ function conversation(string $csrf, array $chat, array $access, array $agents, a
     <?php if ($access['manage']): ?>
         <?php chatAccessDialog($csrf, $chat, $agents, $config, $newLink, $accessTab, $accessTab !== null ? $error : null); ?>
     <?php endif; ?>
-    <div class="content conversation" data-chat-user="<?= e($access['nickname']) ?>"
+    <div class="content conversation workspace-scroll" data-chat-user="<?= e($access['nickname']) ?>"
         data-chat-url="<?= e($url) ?>" data-chat-updates="<?= e($updates) ?>">
         <div data-chat-messages>
             <?php if ($messages === []): ?>
@@ -510,7 +530,6 @@ function settingsContent(array $user, string $csrf, array $agents, ?array $edit,
     <?php if ($editPersona !== null) personaEditor($csrf, $editPersona); ?>
     <?php recordPanel($csrf, 'memory', $personas); ?>
     <?php recordPanel($csrf, 'note', []); ?>
-    <script defer src="<?= e(assetUrl('record-library.js')) ?>"></script>
     <section class="panel" id="password">
         <h2>Passwort ändern</h2>
         <p class="hint">Neues Passwort: <?= PASSWORD_MIN_BYTES ?>–<?= PASSWORD_MAX_BYTES ?> UTF-8-Bytes.</p>
@@ -527,15 +546,19 @@ function settingsContent(array $user, string $csrf, array $agents, ?array $edit,
     <?php
 }
 
-function recordPanel(string $csrf, string $group, array $personas): void
+function recordPanel(string $csrf, string $group, array $personas, bool $standalone = false): void
 {
     $memory = $group === 'memory';
     $id = $memory ? 'memories' : 'notes';
     $label = $memory ? 'Memories' : 'Notizen';
     $tabs = ['list' => 'Auflisten', 'search' => 'Suche', 'transfer' => 'Export/Import'];
     ?>
-    <details class="panel record-library" id="<?= $id ?>" data-group="<?= $group ?>">
-        <summary><h2><?= $label ?></h2></summary>
+    <?php if ($standalone): ?>
+        <section class="record-library" id="<?= $id ?>" data-group="<?= $group ?>" aria-label="<?= $label ?>">
+    <?php else: ?>
+        <details class="panel record-library" id="<?= $id ?>" data-group="<?= $group ?>">
+            <summary><h2><?= $label ?></h2></summary>
+    <?php endif; ?>
         <?php if ($memory && !$personas): ?>
             <p class="hint">Keine Persona vorhanden. <a href="./?view=settings&amp;persona=new#persona-form">Persona anlegen</a></p>
         <?php else: ?>
@@ -578,7 +601,7 @@ function recordPanel(string $csrf, string $group, array $personas): void
                 <p class="feedback" role="alert" hidden></p>
             </div>
         <?php endif; ?>
-    </details>
+    <?= $standalone ? '</section>' : '</details>' ?>
     <?php
 }
 

@@ -1,6 +1,6 @@
-// Each collapsible section owns its selection and requests. No records go into browser storage.
+// Both the settings panels and the standalone app use the same library.
 for (const body of document.querySelectorAll('.record-body')) {
-    const section = body.closest('details');
+    const section = body.closest('.record-library');
     const persona = body.querySelector('select');
     const tabs = [...body.querySelectorAll('[role=tab]')];
     const search = body.querySelector('input[type=search]');
@@ -147,7 +147,11 @@ for (const body of document.querySelectorAll('.record-body')) {
         notice.textContent = '';
         refresh();
     });
-    section.addEventListener('toggle', () => {
-        if (section.open) refresh();
-    });
+    if (section instanceof HTMLDetailsElement) {
+        section.addEventListener('toggle', () => {
+            if (section.open) refresh();
+        });
+    } else {
+        refresh();
+    }
 }

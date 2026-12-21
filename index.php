@@ -84,6 +84,7 @@ try {
     $chatStream = $method === 'POST' && ($_SERVER['HTTP_ACCEPT'] ?? '') === 'text/event-stream'
         && in_array($_POST['action'] ?? null, ['send', 'retry', 'tool_decision'], true);
     $settings = ($_GET['view'] ?? null) === 'settings';
+    $notes = ($_GET['view'] ?? null) === 'notes';
     $updates = ($_GET['view'] ?? null) === 'chat_updates';
     $chatId = is_string($_GET['chat'] ?? null) ? $_GET['chat'] : '';
     $owner = is_string($_GET['owner'] ?? null) ? $_GET['owner'] : ($user['id'] ?? '');
@@ -221,7 +222,7 @@ try {
     $chat = null;
     $access = null;
     $claimPending = $share !== '' && !isset($_SESSION['chat_shares'][$owner . ':' . $chatId . ':' . $share]);
-    if (!$settings && ($chatId !== '' || $updates) && (!$claimPending || $updates) && ($user !== null || $share !== '' || $updates)) {
+    if (!$settings && !$notes && ($chatId !== '' || $updates) && (!$claimPending || $updates) && ($user !== null || $share !== '' || $updates)) {
         try {
             $candidate = readJson(chatPath($owner, $chatId));
             $access = chatAccess($candidate, $user, $share);
@@ -264,7 +265,7 @@ try {
     if (session_status() === PHP_SESSION_ACTIVE) {
         session_write_close();
     }
-    if ($share !== '' && !$settings) {
+    if ($share !== '' && !$settings && !$notes) {
         sharedChatPage($csrf, $chat, $access, $owner, $chatId, $share, $config, $error);
         exit;
     }
@@ -282,7 +283,7 @@ try {
     }
     $edit = is_string($_GET['agent'] ?? null) ? findAgent($ownedAgents, $_GET['agent']) : null;
     chatPage($user, $csrf, $ownedAgents, listChats($user), $chat, $settings, $edit,
-        $config, $error, $notice, $access, $newLink, $accessTab, $personas, $editPersona);
+        $config, $error, $notice, $access, $newLink, $accessTab, $personas, $editPersona, $notes);
 } catch (Throwable $failure) {
     error_log('Chat1 request failed: ' . get_class($failure) . ' at ' . basename($failure->getFile()) . ':' . $failure->getLine());
     http_response_code(500);

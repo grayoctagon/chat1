@@ -43,7 +43,7 @@ h3 { font-size: 1rem; }
 .login button { width: 100%; margin-top: .35rem; }
 .layout { display: grid; grid-template-columns: minmax(13rem, 17rem) minmax(0, 1fr); min-height: 100dvh; }
 .sidebar { background: #dfdfdf; border-right: 1px solid var(--line); display: flex; flex-direction: column; min-width: 0; }
-.sidebar-top, .history, .account { padding: 1.2rem; }
+.sidebar-top, .sidebar-apps, .history, .account { padding: 1.2rem; }
 .sidebar-top { display: grid; gap: 1.15rem; }
 .sidebar-brand { display: flex; align-items: center; justify-content: space-between; }
 .sidebar-toggle { width: 2.25rem; height: 2.25rem; padding: 0; line-height: 1; }
@@ -59,8 +59,14 @@ h3 { font-size: 1rem; }
 .agent-picker .check { cursor: pointer; font-weight: 400; overflow-wrap: anywhere; }
 .agent-picker .check:hover, .new-chat:has(:popover-open) [popovertarget] { background: #d3d3d3; }
 .agent-picker input { flex: none; }
-.history { flex: 1; border-top: 1px solid var(--line); padding-top: .95rem; }
-.history h2, .history p { font-size: .88rem; margin-bottom: .6rem; color: var(--muted); }
+.sidebar-apps, .history { border-top: 1px solid var(--line); padding-top: .95rem; }
+.sidebar-apps { padding-bottom: .85rem; }
+.app-links { display: flex; flex-wrap: wrap; gap: .4rem; }
+.app-links a { display: grid; place-items: center; width: 2.65rem; height: 2.65rem; text-decoration: none; font-size: 1.3rem; background: #e9e9e9; border: 1px solid var(--line); }
+.app-links a:hover, .app-links a[aria-current] { background: #c8c8c8; border-color: #929292; }
+.app-links a[aria-current] { box-shadow: inset 3px 0 #333; }
+.history { flex: 1; }
+.sidebar-apps h2, .history h2, .history p { font-size: .88rem; margin-bottom: .6rem; color: var(--muted); }
 .history-item { display: flex; margin-inline: -.12rem; }
 .history-link { flex: 1; padding: .45rem .55rem; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; text-decoration: none; }
 .history-item:hover, .history-item:has([aria-current]) { background: #c8c8c8; }
@@ -83,12 +89,12 @@ h3 { font-size: 1rem; }
 .chat-header { display: flex; flex: none; max-height: 35%; overflow-y: auto; align-items: flex-start; justify-content: space-between; gap: .75rem; padding: 1.25rem clamp(1rem, 4vw, 2rem); border-bottom: 1px solid var(--line); background: #efefef; }
 .share-trigger { flex: none; }
 .chat-header h1 { min-width: 0; font-size: 1.35rem; }
-/* Constrain only open chats. Settings and the start page keep normal page scrolling. */
-.layout:has(.conversation), body > .workspace:has(.conversation) { height: 100dvh; }
-.layout:has(.conversation) { grid-template-rows: minmax(0, 1fr); }
-.layout:has(.conversation) :is(.sidebar, .history) { min-height: 0; overflow-y: auto; }
-.workspace:has(> .conversation) { display: flex; flex-direction: column; min-height: 0; }
-.content.conversation {
+/* Constrain chat and app views. Settings and the start page keep normal page scrolling. */
+.layout:has(.workspace-scroll), body > .workspace:has(.workspace-scroll) { height: 100dvh; }
+.layout:has(.workspace-scroll) { grid-template-rows: minmax(0, 1fr); }
+.layout:has(.workspace-scroll) :is(.sidebar, .history) { min-height: 0; overflow-y: auto; }
+.workspace:has(> .workspace-scroll) { display: flex; flex-direction: column; min-height: 0; }
+.content.workspace-scroll {
     flex: 1;
     min-height: 0;
     width: 100%;
@@ -166,13 +172,15 @@ h3 { font-size: 1rem; }
     .tool-call pre { padding: .6rem .45rem; font-size: .75rem; letter-spacing: -.015em; word-break: keep-all; }
     .tool-call summary { padding-inline: .5rem; }
     .layout { grid-template-columns: 1fr; }
-    .layout:has(.conversation) { grid-template-rows: auto minmax(0, 1fr); }
-    .layout:has(.conversation) .sidebar { max-height: 40dvh; }
-    .layout:has(.conversation) .history { flex: 0 1 auto; min-height: 5rem; }
-    .content.conversation { padding: 1rem; }
+    .layout:has(.workspace-scroll) { grid-template-rows: auto minmax(0, 1fr); }
+    .layout:has(.workspace-scroll) .sidebar { max-height: 40dvh; }
+    .layout:has(.workspace-scroll) .history { flex: 0 1 auto; min-height: 5rem; }
+    .content.workspace-scroll { padding: 1rem; }
     .sidebar { border-right: 0; border-bottom: 1px solid var(--line); }
-    .sidebar-top, .history, .account { padding: .75rem 1rem; }
+    .sidebar-top, .sidebar-apps, .history, .account { padding: .75rem 1rem; }
     .sidebar-top { gap: .6rem; }
+    .sidebar-apps { display: flex; align-items: center; gap: .75rem; padding-block: .4rem; }
+    .sidebar-apps h2 { margin: 0; }
     .history { max-height: 8rem; overflow-y: auto; }
     .account { flex-direction: row; align-items: baseline; flex-wrap: wrap; gap: .7rem; }
     .content { width: calc(100% - 2rem); }
@@ -206,6 +214,7 @@ h3 { font-size: 1rem; }
 .record-library > summary:hover, .record-entry > summary:hover { background: #e5e5e5; }
 .record-library > summary h2 { display: inline; margin: 0 0 0 .4rem; }
 .record-body { padding: 0 1.1rem 1.1rem; }
+.workspace-scroll .record-body { padding: 0; }
 .record-scope { display: block; margin-bottom: .85rem; }
 .record-tabs { display: flex; margin-bottom: 1rem; border-bottom: 1px solid #929292; }
 .record-tabs button { padding: .5rem .85rem; border: 0; background: transparent; }
