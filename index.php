@@ -78,7 +78,7 @@ try {
     $user = sessionUser();
     $csrf = $_SESSION['csrf'];
     $method = $_SERVER['REQUEST_METHOD'];
-    $libraryRequest = $method === 'POST' && in_array($_POST['action'] ?? null, ['records_list', 'records_import', 'records_create', 'records_update'], true);
+    $libraryRequest = $method === 'POST' && in_array($_POST['action'] ?? null, RECORD_LIBRARY_ACTIONS, true);
     $modelLookup = $method === 'POST' && ($_POST['action'] ?? null) === 'list_agent_models';
     $historyEdit = $method === 'POST' && in_array($_POST['action'] ?? null, ['rename_chat', 'delete_chat'], true);
     $chatStream = $method === 'POST' && ($_SERVER['HTTP_ACCEPT'] ?? '') === 'text/event-stream'
@@ -95,7 +95,7 @@ try {
     $editPersona = null;
     try {
         if ($method === 'POST') {
-            $maxRequest = ($_POST['action'] ?? '') === 'records_import' ? RECORD_IMPORT_BYTES + 8192 : 65536;
+            $maxRequest = in_array($_POST['action'] ?? null, RECORD_IMPORT_ACTIONS, true) ? RECORD_IMPORT_BYTES + 8192 : 65536;
             if ((int) ($_SERVER['CONTENT_LENGTH'] ?? 0) > $maxRequest) {
                 throw new Problem('Die Anfrage ist zu groß.', 413);
             }
@@ -117,13 +117,11 @@ try {
             if ($user === null && !in_array($action, ['send', 'retry'], true)) {
                 throw new Problem('Bitte melde dich zuerst an.', 401);
             }
+            if ($libraryRequest) {
+                session_write_close();
+                jsonResponse(recordLibrary($user['id'], $action));
+            }
             switch ($action) {
-                case 'records_list':
-                case 'records_import':
-                case 'records_create':
-                case 'records_update':
-                    session_write_close();
-                    jsonResponse(recordLibrary($user['id'], $action));
                 case 'logout':
                     logout();
                     redirect();

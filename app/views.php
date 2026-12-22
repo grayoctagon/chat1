@@ -551,7 +551,7 @@ function recordPanel(string $csrf, string $group, array $personas, bool $standal
     $memory = $group === 'memory';
     $id = $memory ? 'memories' : 'notes';
     $label = $memory ? 'Memories' : 'Notizen';
-    $tabs = ['list' => 'Auflisten', 'search' => 'Suche', 'transfer' => 'Export/Import'];
+    $tabs = ['list' => 'Auflisten', 'search' => 'Suche', 'transfer' => 'Export/Import', 'trash' => 'Papierkorb'];
     ?>
     <?php if ($standalone): ?>
         <section class="record-library" id="<?= $id ?>" data-group="<?= $group ?>" aria-label="<?= $label ?>">
@@ -572,7 +572,16 @@ function recordPanel(string $csrf, string $group, array $personas, bool $standal
                             </summary>
                             <p></p><code></code>
                         </details>
-                        <button class="record-edit" type="button" title="Bearbeiten">✏️</button>
+                        <div class="record-actions">
+                            <button class="record-edit" type="button" title="Bearbeiten">✏️</button>
+                            <button class="record-delete" type="button" title="In den Papierkorb verschieben">🗑️</button>
+                        </div>
+                    </div>
+                </template>
+                <template data-trash-actions>
+                    <div class="actions trash-actions">
+                        <button type="button" data-restore>Wiederherstellen</button>
+                        <button type="button" data-purge>Endgültig löschen</button>
                     </div>
                 </template>
                 <template data-record-editor>
@@ -606,8 +615,8 @@ function recordPanel(string $csrf, string $group, array $personas, bool $standal
                     <button type="button" class="record-add" title="Element hinzufügen" aria-label="Element hinzufügen">✚</button>
                 </div>
                 <div class="record-row record-new"></div>
-                <?php foreach (['list','search'] as $tab): ?>
-                    <section role="tabpanel" id="<?= $id ?>-<?= $tab ?>" aria-labelledby="<?= $id ?>-tab-<?= $tab ?>"<?= $tab === 'search' ? ' hidden' : '' ?>>
+                <?php foreach (['list','search','trash'] as $tab): ?>
+                    <section role="tabpanel" id="<?= $id ?>-<?= $tab ?>" aria-labelledby="<?= $id ?>-tab-<?= $tab ?>"<?= $tab !== 'list' ? ' hidden' : '' ?>>
                         <?php if ($tab === 'search'): ?>
                             <label>In Titel und Inhalt suchen<input type="search" autocomplete="off" placeholder="Suchbegriff eingeben"></label>
                         <?php endif; ?>
@@ -616,14 +625,22 @@ function recordPanel(string $csrf, string $group, array $personas, bool $standal
                     </section>
                 <?php endforeach; ?>
                 <section role="tabpanel" id="<?= $id ?>-transfer" aria-labelledby="<?= $id ?>-tab-transfer" hidden>
-                    <p class="hint"><?= $memory ? 'Export und Import gelten nur für die gewählte Persona.' : 'Export und Import gelten für deine persönlichen Notizen.' ?></p>
-                    <button type="button" data-export>JSON exportieren</button>
-                    <form class="stack" data-import>
-                        <label>JSON-Datei (max. 1 MB)<input type="file" name="archive" accept=".json,application/json" required></label>
-                        <p class="hint">Der Import ergänzt Einträge mit neuen IDs. Gleicher Titel und gleicher Inhalt werden übersprungen. Bestehende Einträge bleiben unverändert.</p>
-                        <button class="primary" type="submit">JSON importieren</button>
-                    </form>
-                    <p class="hint" role="status"></p>
+                    <p class="hint"><?= $memory ? 'Nur für die gewählte Persona.' : 'Nur für deine persönlichen Notizen.' ?>
+                        Der Import vergibt neue IDs und überspringt identische Titel-Inhalt-Paare im Ziel.</p>
+                    <?php foreach (['active' => 'Aktive Einträge', 'trash' => 'Papierkorb'] as $target => $heading): ?>
+                        <section data-transfer="<?= $target ?>">
+                            <h3><?= $heading ?></h3>
+                            <?php if ($target === 'trash'): ?>
+                                <p class="hint">Gelöschte Einträge bleiben beim Import im Papierkorb.</p>
+                            <?php endif; ?>
+                            <button type="button" data-export><?= $target === 'trash' ? 'Papierkorb' : 'JSON' ?> exportieren</button>
+                            <form class="stack" data-import>
+                                <label>JSON-Datei (max. 1 MB)<input type="file" name="archive" accept=".json,application/json" required></label>
+                                <button class="primary" type="submit"><?= $target === 'trash' ? 'Papierkorb' : 'JSON' ?> importieren</button>
+                            </form>
+                            <p class="hint" role="status"></p>
+                        </section>
+                    <?php endforeach; ?>
                 </section>
                 <p class="feedback" role="alert" hidden></p>
             </div>

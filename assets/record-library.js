@@ -6,15 +6,15 @@ for (const body of document.querySelectorAll('.record-body')) {
     const add = body.querySelector('.record-add');
     const draft = body.querySelector('.record-new');
     const search = body.querySelector('input[type=search]');
-    const exportButton = body.querySelector('[data-export]');
-    const upload = body.querySelector('[data-import]');
+    const transfers = [...body.querySelectorAll('[data-transfer]')];
     const error = body.querySelector('[role=alert]');
-    const notice = upload.parentElement.querySelector('[role=status]');
     const rowTemplate = body.querySelector('[data-record-row]');
+    const trashActions = body.querySelector('[data-trash-actions]');
     const editorTemplate = body.querySelector('[data-record-editor]');
     let active = tabs[0];
     let entries = [];
     let request;
+    let trashRequest;
 
     function panel(tab) {
         return document.getElementById(tab.getAttribute('aria-controls'));
@@ -88,19 +88,54 @@ for (const body of document.querySelectorAll('.record-body')) {
         });
     });
 
-    function entryRow(item) {
+    async function moveRecord(item, action, row) {
+        if (action === 'records_delete' && !window.confirm('„' + item.title + '“ in den Papierkorb verschieben?')) return;
+        if (action === 'records_purge' && !window.confirm('„' + item.title + '“ endgültig löschen? Das kann nicht rückgängig gemacht werden.')) return;
+        const scope = request;
+        const data = new FormData();
+        data.set('id', item.id);
+        const controls = row.querySelectorAll('button');
+        controls.forEach(button => button.disabled = true);
+        error.hidden = true;
+        try {
+            await records(action, data);
+            if (request !== scope) return;
+            entries = entries.filter(entry => entry.id !== item.id);
+            row.remove();
+            if (action === 'records_restore') entries.push(item);
+            if (active.dataset.tab === 'trash') await loadTrash();
+            else showEntries();
+        } catch (problem) {
+            if (scope === request) report(problem);
+        } finally {
+            controls.forEach(button => button.disabled = false);
+        }
+    }
+
+    function entryRow(item, inTrash = false) {
         const row = rowTemplate.content.firstElementChild.cloneNode(true);
         const details = row.querySelector('details');
+        const actions = row.querySelector('.record-actions');
         const edit = row.querySelector('.record-edit');
+        const remove = row.querySelector('.record-delete');
         function display() {
             details.querySelector('.record-title').textContent = item.title;
             displayTimestamps(details.querySelector('.record-stamp'), item);
             details.querySelector('p').textContent = item.content;
             details.querySelector('code').textContent = 'ID: ' + item.id;
             edit.setAttribute('aria-label', 'Bearbeiten: ' + item.title);
-            row.replaceChildren(details, edit);
+            remove.setAttribute('aria-label', 'In den Papierkorb verschieben: ' + item.title);
+            row.replaceChildren(details, actions);
         }
         display();
+        if (inTrash) {
+            const buttons = trashActions.content.firstElementChild.cloneNode(true);
+            actions.replaceWith(buttons);
+            buttons.querySelector('[data-restore]').addEventListener('click', () => moveRecord(item, 'records_restore', row));
+            buttons.querySelector('[data-purge]').addEventListener('click', () => moveRecord(item, 'records_purge', row));
+            return row;
+        }
+        remove.addEventListener('click', () => moveRecord(item, 'records_delete', row));
         edit.addEventListener('click', () => {
             openEditor(row, item, saved => {
                 item.title = saved.title;
@@ -119,14 +154,44 @@ for (const body of document.querySelectorAll('.record-body')) {
         return row;
     }
 
+    // Trash is loaded on demand, never as part of the active list or search.
+    async function loadTrash() {
+        trashRequest?.abort();
+        const controller = new AbortController();
+        trashRequest = controller;
+        const view = panel(active);
+        const status = view.querySelector('[role=status]');
+        const rows = view.querySelector('[data-entries]');
+        rows.replaceChildren();
+        status.textContent = 'Wird geladen …';
+        try {
+            const result = await records('records_trash', new FormData(), controller.signal);
+            if (controller.signal.aborted) return;
+            const deleted = result[section.id + '_trash'];
+            const ids = new Set(deleted.map(item => item.id));
+            entries = entries.filter(item => !ids.has(item.id));
+            status.textContent = deleted.length ? entryCount(deleted.length) : 'Der Papierkorb ist leer.';
+            rows.replaceChildren(...deleted.map(item => entryRow(item, true)));
+        } catch (problem) {
+            if (!controller.signal.aborted) {
+                status.textContent = '';
+                report(problem);
+            }
+        }
+    }
+
+    function entryCount(count) {
+        return count + (count === 1 ? ' Eintrag' : ' Einträge');
+    }
+
     function showEntries() {
-        if (active.dataset.tab === 'transfer') return;
+        if (active.dataset.tab === 'transfer' || active.dataset.tab === 'trash') return;
         const view = panel(active);
         const query = active.dataset.tab === 'search' ? search.value.trim().toLowerCase() : '';
         const found = query ? entries.filter(item =>
             item.title.toLowerCase().includes(query) || item.content.toLowerCase().includes(query)) : entries;
         view.querySelector('[role=status]').textContent = found.length
-            ? found.length + (found.length === 1 ? ' Eintrag' : ' Einträge')
+            ? entryCount(found.length)
             : (query ? 'Keine Treffer.' : 'Noch keine Einträge vorhanden.');
         const rows = document.createDocumentFragment();
         for (const item of found) {
@@ -138,6 +203,7 @@ for (const body of document.querySelectorAll('.record-body')) {
     }
 
     function selectTab(tab) {
+        trashRequest?.abort();
         active = tab;
         for (const option of tabs) {
             const selected = option === active;
@@ -146,6 +212,7 @@ for (const body of document.querySelectorAll('.record-body')) {
             panel(option).hidden = !selected;
         }
         if (active.dataset.tab === 'search') search.focus();
+        if (active.dataset.tab === 'trash') return loadTrash();
         showEntries();
     }
 
@@ -180,6 +247,7 @@ for (const body of document.querySelectorAll('.record-body')) {
 
     async function refresh() {
         request?.abort();
+        trashRequest?.abort();
         const controller = new AbortController();
         request = controller;
         add.disabled = true;
@@ -195,7 +263,8 @@ for (const body of document.querySelectorAll('.record-body')) {
             if (request !== controller) return;
             entries = archive[section.id];
             add.disabled = false;
-            showEntries();
+            if (active.dataset.tab === 'trash') await loadTrash();
+            else showEntries();
         } catch (problem) {
             if (request === controller) {
                 for (const view of body.querySelectorAll('[data-entries]')) view.previousElementSibling.textContent = '';
@@ -205,27 +274,32 @@ for (const body of document.querySelectorAll('.record-body')) {
     }
 
     // Keep the transfer target fixed until the server has responded.
-    async function transfer(file) {
+    async function transfer(area, file) {
+        const inTrash = area.dataset.transfer === 'trash';
+        const key = section.id + (inTrash ? '_trash' : '');
+        const notice = area.querySelector('[role=status]');
         error.hidden = true;
         notice.textContent = '';
-        const controls = [persona, exportButton, ...upload.elements].filter(Boolean);
+        const controls = [persona, ...body.querySelectorAll('[data-transfer] :is(button,input)')].filter(Boolean);
         controls.forEach(control => control.disabled = true);
         try {
             if (file && file.size > 1000000) throw new Error('Die JSON-Datei darf höchstens 1 MB groß sein.');
             const data = new FormData();
             if (file) data.set('archive', file);
-            const result = await records(file ? 'records_import' : 'records_list', data);
+            const action = inTrash ? (file ? 'records_import_trash' : 'records_trash') : (file ? 'records_import' : 'records_list');
+            const result = await records(action, data);
             if (file) {
-                upload.reset();
+                area.querySelector('form').reset();
                 notice.textContent = result.imported + ' importiert, ' + result.skipped + ' übersprungen.';
-                await refresh();
+                if (!inTrash) await refresh();
+                else if (active.dataset.tab === 'trash') await loadTrash();
             } else {
                 // Archives stay compatible with version 1; imports create new local entries.
-                result[section.id] = result[section.id].map(({id, title, content}) => ({id, title, content}));
+                result[key] = result[key].map(({id, title, content}) => ({id, title, content}));
                 const blob = new Blob([JSON.stringify(result, null, 2) + '\n'], {type: 'application/json'});
                 const link = document.createElement('a');
                 link.href = URL.createObjectURL(blob);
-                link.download = section.id + (persona ? '-' + persona.value : '') + '.json';
+                link.download = key + (persona ? '-' + persona.value : '') + '.json';
                 link.click();
                 setTimeout(() => URL.revokeObjectURL(link.href), 30000);
             }
@@ -236,16 +310,20 @@ for (const body of document.querySelectorAll('.record-body')) {
         }
     }
 
-    exportButton.addEventListener('click', () => transfer(null));
-    upload.addEventListener('submit', event => {
-        event.preventDefault();
-        const file = upload.elements.archive.files[0];
-        if (file) transfer(file);
-    });
+    for (const area of transfers) {
+        area.querySelector('[data-export]').addEventListener('click', () => transfer(area, null));
+        area.querySelector('[data-import]').addEventListener('submit', event => {
+            event.preventDefault();
+            const file = event.currentTarget.elements.archive.files[0];
+            if (file) transfer(area, file);
+        });
+    }
     search.addEventListener('input', showEntries);
     persona?.addEventListener('change', () => {
-        upload.reset();
-        notice.textContent = '';
+        for (const area of transfers) {
+            area.querySelector('form').reset();
+            area.querySelector('[role=status]').textContent = '';
+        }
         refresh();
     });
     if (section instanceof HTMLDetailsElement) {

@@ -22,7 +22,7 @@ function recordTools(string $group): array
         'search' => ['Suchen', 'Find matching entries and return their IDs and titles.', ['query'], ['query']],
         'create' => ['Erstellen', 'Create one new entry.', ['title','content'], ['title','content']],
         'update' => ['Bearbeiten', 'Replace the title, content or both by ID. Omitted fields stay unchanged.', ['id','title','content'], ['id']],
-        'delete' => ['Löschen', 'Delete one entry by ID.', ['id'], ['id']],
+        'delete' => ['Löschen', 'Move one entry to the user’s trash by ID. Only the user can restore or permanently delete it.', ['id'], ['id']],
         'summarize' => ['Zusammenfassen', 'Return a short extractive summary by ID, without modifying the entry.', ['id'], ['id']],
     ];
     $tools = [];
@@ -95,7 +95,14 @@ function withRecordStore(string $owner, string $group, bool $write, callable $op
         if (!is_array($rows) || !array_is_list($rows)) {
             throw new RuntimeException('Invalid collection');
         }
-        $result = $operation($rows);
+        // Separate arrays in one document allow an atomic move under the existing lock.
+        if (!array_key_exists('trash', $data)) {
+            $data['trash'] = []; // Older libraries have no trash yet.
+        }
+        if (!is_array($data['trash']) || !array_is_list($data['trash'])) {
+            throw new RuntimeException('Invalid trash collection');
+        }
+        $result = $operation($rows, $data['trash']);
         if ($write && !isset($result['error'])) {
             writeJson($path, $data);
         }
@@ -120,7 +127,7 @@ function recordOperation(string $owner, string $persona, string $group, string $
         throw new InvalidArgumentException();
     }
     $write = in_array($op, ['create', 'update', 'delete'], true);
-    return withRecordStore($owner, $group, $write, static function (array &$rows) use ($group, $persona, $op, $args, $includeTimes): array {
+    return withRecordStore($owner, $group, $write, static function (array &$rows, array &$trash) use ($group, $persona, $op, $args, $includeTimes): array {
         $matches = [];
         foreach ($rows as $i => $row) {
             if (!recordInScope($row, $group, $persona)) {
@@ -143,7 +150,7 @@ function recordOperation(string $owner, string $persona, string $group, string $
         if ($op === 'create') {
             do {
                 $id = bin2hex(random_bytes(16));
-            } while (in_array($id, array_column($rows, 'id'), true));
+            } while (in_array($id, array_column($rows, 'id'), true) || in_array($id, array_column($trash, 'id'), true));
             $rows[] = ['id' => $id, 'created_at' => utcNow()] + ($group === 'memory' ? ['persona_id' => $persona] : []);
             $index = array_key_last($rows);
         } else {
@@ -154,6 +161,7 @@ function recordOperation(string $owner, string $persona, string $group, string $
         }
         $id = $rows[$index]['id'];
         if ($op === 'delete') {
+            $trash[] = $rows[$index];
             array_splice($rows, $index, 1);
             return ['id' => $id, 'deleted' => true];
         }
