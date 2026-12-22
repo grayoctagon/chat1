@@ -60,14 +60,14 @@ function mergeRecords(array &$rows, string $group, string $persona, array $incom
             $id = bin2hex(random_bytes(16));
         } while (isset($used[$id]));
         $used[$id] = $known[$key] = true;
-        $rows[] = ['id' => $id] + ($group === 'memory' ? ['persona_id' => $persona] : []) + $entry;
+        $rows[] = ['id' => $id, 'created_at' => utcNow()] + ($group === 'memory' ? ['persona_id' => $persona] : []) + $entry;
         ++$added;
     }
     return ['imported' => $added, 'skipped' => count($incoming) - $added];
 }
 
 // This is the signed-in user's own library, independent of any agent's tool permissions.
-function recordLibrary(string $owner, bool $import): array
+function recordLibrary(string $owner, string $action): array
 {
     $group = field('group', 16);
     $persona = field('persona_id', 32);
@@ -75,19 +75,37 @@ function recordLibrary(string $owner, bool $import): array
         'memory' => 'memories', 'note' => 'notes',
         default => throw new Problem('Unbekannter Bereich.', 422),
     };
-    return locked(userDir($owner) . '/settings.lock', static function () use ($owner, $group, $persona, $key, $import): array {
+    return locked(userDir($owner) . '/settings.lock', static function () use ($owner, $group, $persona, $key, $action): array {
         if ($group === 'memory' && !in_array($persona, array_column(userSettings($owner)['personas'] ?? [], 'id'), true)) {
             throw new Problem('Persona nicht gefunden. Bitte die Einstellungen neu laden.', 404);
         }
-        $incoming = $import ? uploadedRecords($key) : null;
-        return withRecordStore($owner, $group, $import, static function (array &$rows) use ($group, $persona, $key, $incoming): array {
+        if ($action === 'records_update') {
+            $fields = [
+                'id' => field('id', 32),
+                'title' => field('title', 1024),
+                // Multipart forms transmit textarea line breaks as CRLF.
+                'content' => str_replace("\r\n", "\n", field('content', 24000)),
+            ];
+            try {
+                validateRecordFields($fields);
+            } catch (InvalidArgumentException) {
+                throw new Problem('Bitte einen einzeiligen Titel und einen Inhalt mit höchstens 12.000 UTF-8-Bytes eingeben.', 422);
+            }
+            $result = recordOperation($owner, $persona, $group, 'update', $fields, includeTimes: true);
+            if (isset($result['error'])) {
+                throw new Problem('Eintrag nicht gefunden.', 404);
+            }
+            return $result;
+        }
+        $incoming = $action === 'records_import' ? uploadedRecords($key) : null;
+        return withRecordStore($owner, $group, $incoming !== null, static function (array &$rows) use ($group, $persona, $key, $incoming): array {
             if ($incoming !== null) {
                 return mergeRecords($rows, $group, $persona, $incoming);
             }
             $entries = [];
             foreach ($rows as $row) {
                 if (recordInScope($row, $group, $persona)) {
-                    $entries[] = ['id' => $row['id'], 'title' => $row['title'], 'content' => $row['content']];
+                    $entries[] = ['id' => $row['id'], 'title' => $row['title'], 'content' => $row['content']] + recordTimestamps($row);
                 }
             }
             return ['schema_version' => 1, $key => $entries];

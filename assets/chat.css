@@ -106,8 +106,10 @@ h3 { font-size: 1rem; }
 .message { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: baseline; gap: .35rem .5rem; margin-bottom: .8rem; padding: 1rem 1.15rem; border: 1px solid var(--line); background: #fff; }
 .message-user { background: #e9e9e9; }
 .message h2 { font-size: .88rem; }
-.message time { opacity: 0; color: var(--muted); font-size: .75rem; font-variant-numeric: tabular-nums; text-align: right; user-select: text; }
-.conversation:not(.using-touch) .message:hover time, .message.is-tapped time { opacity: 1; }
+.message time, .record-stamp { opacity: 0; color: var(--muted); font-size: .75rem; font-variant-numeric: tabular-nums; text-align: right; user-select: text; }
+html:not(.using-touch) .message:hover time, .message.is-tapped time,
+html:not(.using-touch) .record-row:hover .record-stamp, .record-row.is-tapped .record-stamp,
+.record-stamp:has(:focus-visible) { opacity: 1; }
 .message div { grid-column: 1 / -1; white-space: pre-wrap; overflow-wrap: anywhere; }
 .tool-call { grid-column: 1 / -1; min-width: 0; background: #f3f3f3; color: #383838; font-size: .85rem; }
 .tool-call summary { display: flex; align-items: center; gap: .3rem; padding: .5rem .65rem; cursor: pointer; list-style: none; }
@@ -221,9 +223,24 @@ h3 { font-size: 1rem; }
 .record-tabs button:hover { background: #dedede; }
 .record-tabs button[aria-selected="true"] { background: #292929; color: white; }
 .record-body [role=status]:not(:empty) { margin: .65rem 0; }
-.record-entry { border: 1px solid var(--line); background: white; overflow-wrap: anywhere; }
-.record-entry + .record-entry { border-top: 0; }
-.record-entry summary { cursor: pointer; font-weight: 600; padding: .7rem .85rem; }
+.record-row { position: relative; border: 1px solid var(--line); background: white; overflow-wrap: anywhere; }
+.record-row + .record-row { border-top: 0; }
+.record-entry summary { display: flex; flex-wrap: wrap; align-items: baseline; gap: .1rem .5rem; cursor: pointer; padding: .7rem 3.25rem .7rem .85rem; }
+.record-entry summary::-webkit-details-marker { display: none; }
+.record-title { min-width: 0; flex: 1 1 11rem; font-weight: 600; }
+.record-title::before { content: '▸ '; }
+.record-entry[open] .record-title::before { content: '▾ '; }
+.record-stamp { margin-left: auto; cursor: text; }
+.record-modified { position: relative; padding: 0 .25rem; border: 0; background: transparent; font-size: 1rem; line-height: 1; font-weight: bold; cursor: help; }
+.record-modified:is(:hover, :focus-visible)::after, .using-touch .is-tapped .record-modified:focus::after {
+    content: attr(aria-label); position: absolute; z-index: 2; right: 0; top: calc(100% + .4rem);
+    width: max-content; max-width: min(22rem, 65vw); padding: .4rem .6rem; text-align: left;
+    background: #292929; color: white; font-size: .8rem; font-weight: 400; line-height: 1.5; pointer-events: none;
+}
+.record-edit { position: absolute; top: .25rem; right: .35rem; padding: 0; width: 2.4rem; height: 2.4rem; border: 0; background: transparent; }
+.record-editor { padding: .85rem; grid-template-columns: minmax(0, 1fr); }
+.record-editor textarea { font-weight: 400; }
+.record-editor .feedback { margin: 0; }
 .record-entry p { padding: .15rem .85rem .75rem; white-space: pre-wrap; }
 .record-entry code { display: block; color: var(--muted); padding: .5rem .85rem; background: var(--paper); }
 .record-body [data-export] { margin: .75rem 0 1rem; }
@@ -231,5 +248,8 @@ h3 { font-size: 1rem; }
 .record-body :is(input, select) { min-width: 0; max-width: 100%; }
 @media (max-width: 520px) {
     .record-body { padding-inline: .75rem; }
+    .record-stamp .record-modified:is(:hover, :focus-visible)::after, .using-touch .is-tapped .record-modified:focus::after {
+        content: 'Zuletzt bearbeitet:\A' attr(data-edited); white-space: pre-line;
+    }
     .record-tabs button { flex: auto; font-size: .86rem; padding: .55rem .25rem; overflow-wrap: anywhere; }
 }

@@ -563,6 +563,29 @@ function recordPanel(string $csrf, string $group, array $personas, bool $standal
             <p class="hint">Keine Persona vorhanden. <a href="./?view=settings&amp;persona=new#persona-form">Persona anlegen</a></p>
         <?php else: ?>
             <div class="record-body" data-csrf="<?= e($csrf) ?>">
+                <template data-record-row>
+                    <div class="record-row">
+                        <details class="record-entry">
+                            <summary>
+                                <span class="record-title"></span>
+                                <span class="record-stamp"></span>
+                            </summary>
+                            <p></p><code></code>
+                        </details>
+                        <button class="record-edit" type="button" title="Bearbeiten">✏️</button>
+                    </div>
+                </template>
+                <template data-record-editor>
+                    <form class="stack record-editor">
+                        <label>Titel<input name="title" required></label>
+                        <label>Inhalt<textarea name="content" rows="6" required></textarea></label>
+                        <p class="feedback" role="alert" hidden></p>
+                        <div class="actions">
+                            <button class="primary" type="submit">Speichern</button>
+                            <button type="button" data-cancel>Abbrechen</button>
+                        </div>
+                    </form>
+                </template>
                 <?php if ($memory): ?>
                     <label class="record-scope">Persona
                         <select name="persona_id">

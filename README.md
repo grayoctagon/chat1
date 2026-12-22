@@ -75,14 +75,16 @@ Chat1 setzt bei Chat Completions gestreamte Aufrufe nach Index zusammen und übe
 
 **Memories** sind das Gedächtnis der Persona. Mehrere Agenten derselben Persona teilen es. **Notizen** sind das Notizbuch des Chat-Owners, z. B. für Einkaufslisten, und stehen seinen entsprechend berechtigten Personas zur Verfügung. Die Daten stehen getrennt in `agent-memories.json` und `notes.json`. Konto und Persona werden serverseitig bestimmt.
 
-#### Eigene Einträge öffnen
+#### Eigene Einträge öffnen und bearbeiten
 
 Über **Apps → 📋 Notizen** in der Seitenleiste öffnest du deine Notizen direkt im Hauptbereich (`?view=notes`). Die Liste erscheint sofort. Zum Wechseln zurück klickst du im Verlauf auf einen Chat.
 
 In den **Einstellungen** sind **Memories** und **Notizen** zwei eigenständige, aufklappbare Bereiche. Wähle bei Memories zuerst die Persona. Beide Zugänge zu den Notizen zeigen dieselben Einträge des angemeldeten Kontos. Die Ansicht ist unabhängig von den Tool-Rechten der Agenten.
 
 - **Auflisten:** Einen Titel aufklappen, um Inhalt und ID zu sehen.
+- **Zeitstempel:** Beim Überfahren oder Antippen eines Eintrags erscheint das Erstelldatum in der lokalen Zeitzone des Browsers (ISO 8601). Ein Sternchen zeigt an, dass sich Titel oder Inhalt geändert haben. Fahre über das Sternchen oder tippe darauf, um die letzte Änderung zu sehen. Für neu importierte Einträge gilt der Importzeitpunkt.
 - **Suche:** Die Liste beim Tippen nach Titel und Inhalt filtern, unabhängig von Groß- und Kleinschreibung. Der Suchtext bleibt im Browser.
+- **Bearbeiten:** Unter **Auflisten** und **Suche** öffnet ✏️ rechts neben dem Titel die Eingabefelder für Titel und Inhalt. **Speichern** aktualisiert den Eintrag und die Suchtreffer. **Abbrechen** verwirft die Änderungen.
 - **Export/Import:** Den gesamten ausgewählten Bestand als JSON herunterladen oder eine passende JSON-Datei (maximal 1 MB) hinzufügen. Die Suche schränkt den Export nicht ein. Um Memories zu übertragen, bei der Quellpersona exportieren, zur Zielpersona wechseln und die Datei dort importieren.
 
 Der Export enthält `schema_version: 1` und ein Array namens `memories` oder `notes` mit ID, Titel und Inhalt. Der Import vergibt neue IDs und überschreibt nichts. Einträge mit identischem Titel **und** Inhalt werden im Ziel übersprungen. Ist ein Eintrag ungültig, wird die gesamte Datei abgelehnt. Die JSON-Datei enthält die Texte im Klartext.

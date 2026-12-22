@@ -17,19 +17,20 @@ async function* chatEvents(body) {
     }
 }
 
-function setMessageTime(time, utc) {
-    time.dateTime = utc;
+function localIsoTime(utc) {
     const date = new Date(utc);
-    if (Number.isNaN(date.getTime())) {
-        time.textContent = utc;
-        return;
-    }
-    // Use the browser's offset at send time, not today's daylight saving offset.
+    if (Number.isNaN(date.getTime())) return utc;
+    // Use the browser's offset at the event, not today's daylight saving offset.
     const offset = -date.getTimezoneOffset();
     const local = new Date(date.getTime() + offset * 60000).toISOString().slice(0, 19);
     const two = value => String(value).padStart(2, '0');
     const minutes = Math.abs(offset);
-    time.textContent = local + (offset < 0 ? '-' : '+') + two(Math.floor(minutes / 60)) + ':' + two(minutes % 60);
+    return local + (offset < 0 ? '-' : '+') + two(Math.floor(minutes / 60)) + ':' + two(minutes % 60);
+}
+
+function setMessageTime(time, utc) {
+    time.dateTime = utc;
+    time.textContent = localIsoTime(utc);
 }
 
 function showChatMessage(timeline, nickname, content, createdAt, userMessage = false) {
@@ -164,18 +165,21 @@ const sendForm = conversation?.querySelector('form[data-send]');
 
 if (conversation) {
     for (const time of timeline.querySelectorAll('time')) setMessageTime(time, time.dateTime);
+}
 
+if (conversation || document.querySelector('.record-body')) {
     // Touch browsers can keep :hover active even after tapping elsewhere.
+    const surface = document.documentElement;
     document.addEventListener('pointerover', event => {
         const touch = event.pointerType !== 'mouse';
-        if (touch === conversation.classList.contains('using-touch')) return;
-        conversation.classList.toggle('using-touch', touch);
-        conversation.querySelector('.is-tapped')?.classList.remove('is-tapped');
+        if (touch === surface.classList.contains('using-touch')) return;
+        surface.classList.toggle('using-touch', touch);
+        surface.querySelector('.is-tapped')?.classList.remove('is-tapped');
     });
     document.addEventListener('pointerup', event => {
         if (event.pointerType === 'mouse') return;
-        conversation.querySelector('.is-tapped')?.classList.remove('is-tapped');
-        event.target.closest('.message')?.classList.add('is-tapped');
+        surface.querySelector('.is-tapped')?.classList.remove('is-tapped');
+        event.target.closest('.message, .record-row')?.classList.add('is-tapped');
     });
 }
 

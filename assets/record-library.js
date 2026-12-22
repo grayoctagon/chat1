@@ -8,12 +8,91 @@ for (const body of document.querySelectorAll('.record-body')) {
     const upload = body.querySelector('[data-import]');
     const error = body.querySelector('[role=alert]');
     const notice = upload.parentElement.querySelector('[role=status]');
+    const rowTemplate = body.querySelector('[data-record-row]');
+    const editorTemplate = body.querySelector('[data-record-editor]');
     let active = tabs[0];
     let entries = [];
     let request;
 
     function panel(tab) {
         return document.getElementById(tab.getAttribute('aria-controls'));
+    }
+
+    function displayTimestamps(stamp, item) {
+        stamp.replaceChildren();
+        if (item.created_at) {
+            const time = document.createElement('time');
+            time.dateTime = item.created_at;
+            time.textContent = localIsoTime(item.created_at);
+            stamp.append(time);
+        } else {
+            stamp.textContent = 'Erstelldatum unbekannt';
+        }
+        if (item.edited_at) {
+            const star = document.createElement('button');
+            star.type = 'button';
+            star.className = 'record-modified';
+            star.textContent = '*';
+            star.dataset.edited = localIsoTime(item.edited_at);
+            star.setAttribute('aria-label', 'Zuletzt bearbeitet: ' + star.dataset.edited);
+            star.addEventListener('click', event => {
+                event.preventDefault();
+                star.focus();
+            });
+            stamp.append(star);
+        }
+    }
+
+    function entryRow(item) {
+        const row = rowTemplate.content.firstElementChild.cloneNode(true);
+        const details = row.querySelector('details');
+        const edit = row.querySelector('.record-edit');
+        function display() {
+            details.querySelector('.record-title').textContent = item.title;
+            displayTimestamps(details.querySelector('.record-stamp'), item);
+            details.querySelector('p').textContent = item.content;
+            details.querySelector('code').textContent = 'ID: ' + item.id;
+            edit.setAttribute('aria-label', 'Bearbeiten: ' + item.title);
+            row.replaceChildren(details, edit);
+        }
+        display();
+        edit.addEventListener('click', () => {
+            const form = editorTemplate.content.firstElementChild.cloneNode(true);
+            const {title, content} = form.elements;
+            title.value = item.title;
+            content.value = item.content;
+            row.replaceChildren(form);
+            title.focus();
+            form.querySelector('[data-cancel]').addEventListener('click', () => {
+                display();
+                edit.focus();
+            });
+            form.addEventListener('submit', async event => {
+                event.preventDefault();
+                const scope = request;
+                const data = new FormData(form);
+                data.set('id', item.id);
+                const alert = form.querySelector('[role=alert]');
+                alert.hidden = true;
+                for (const control of form.elements) control.disabled = true;
+                try {
+                    const saved = await records('records_update', data);
+                    if (scope !== request) return; // The user switched personas or reloaded the library.
+                    item.title = saved.title;
+                    item.content = saved.content;
+                    item.edited_at = saved.edited_at;
+                    const visible = panel(active).contains(row);
+                    details.open = true;
+                    display();
+                    if (active.dataset.tab === 'search') showEntries();
+                    if (visible) (row.isConnected ? edit : search).focus();
+                } catch (problem) {
+                    report(problem, alert);
+                    for (const control of form.elements) control.disabled = false;
+                }
+            });
+        });
+        return row;
     }
 
     function showEntries() {
@@ -27,16 +106,9 @@ for (const body of document.querySelectorAll('.record-body')) {
             : (query ? 'Keine Treffer.' : 'Noch keine Einträge vorhanden.');
         const rows = document.createDocumentFragment();
         for (const item of found) {
-            const row = document.createElement('details');
-            row.className = 'record-entry';
-            const title = document.createElement('summary');
-            title.textContent = item.title;
-            const content = document.createElement('p');
-            content.textContent = item.content;
-            const id = document.createElement('code');
-            id.textContent = 'ID: ' + item.id;
-            row.append(title, content, id);
-            rows.append(row);
+            // Reuse the same row so switching tabs or filtering preserves unsaved edits.
+            item.row ??= entryRow(item);
+            rows.append(item.row);
         }
         view.querySelector('[data-entries]').replaceChildren(rows);
     }
@@ -65,13 +137,11 @@ for (const body of document.querySelectorAll('.record-body')) {
         });
     }
 
-    async function records(file, signal) {
-        const data = new FormData();
-        data.set('action', file ? 'records_import' : 'records_list');
+    async function records(action, data = new FormData(), signal) {
+        data.set('action', action);
         data.set('csrf', body.dataset.csrf);
         data.set('group', section.dataset.group);
         if (persona) data.set('persona_id', persona.value);
-        if (file) data.set('archive', file);
         const response = await fetch('./', {method: 'POST', body: data, signal});
         if (response.status === 413) throw new Error('Die JSON-Datei darf höchstens 1 MB groß sein.');
         const result = await response.json();
@@ -79,9 +149,9 @@ for (const body of document.querySelectorAll('.record-body')) {
         return result;
     }
 
-    function report(problem) {
-        error.textContent = problem instanceof SyntaxError ? 'Unerwartete Antwort. Bitte Seite neu laden.' : problem.message;
-        error.hidden = false;
+    function report(problem, target = error) {
+        target.textContent = problem instanceof SyntaxError ? 'Unerwartete Antwort. Bitte Seite neu laden.' : problem.message;
+        target.hidden = false;
     }
 
     async function refresh() {
@@ -95,7 +165,7 @@ for (const body of document.querySelectorAll('.record-body')) {
             view.parentElement.querySelector('[role=status]').textContent = 'Wird geladen …';
         }
         try {
-            const archive = await records(null, controller.signal);
+            const archive = await records('records_list', new FormData(), controller.signal);
             if (request !== controller) return;
             entries = archive[section.id];
             showEntries();
@@ -115,12 +185,16 @@ for (const body of document.querySelectorAll('.record-body')) {
         controls.forEach(control => control.disabled = true);
         try {
             if (file && file.size > 1000000) throw new Error('Die JSON-Datei darf höchstens 1 MB groß sein.');
-            const result = await records(file);
+            const data = new FormData();
+            if (file) data.set('archive', file);
+            const result = await records(file ? 'records_import' : 'records_list', data);
             if (file) {
                 upload.reset();
                 notice.textContent = result.imported + ' importiert, ' + result.skipped + ' übersprungen.';
                 await refresh();
             } else {
+                // Archives stay compatible with version 1; imports create new local entries.
+                result[section.id] = result[section.id].map(({id, title, content}) => ({id, title, content}));
                 const blob = new Blob([JSON.stringify(result, null, 2) + '\n'], {type: 'application/json'});
                 const link = document.createElement('a');
                 link.href = URL.createObjectURL(blob);

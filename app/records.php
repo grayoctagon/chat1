@@ -108,13 +108,19 @@ function recordInScope(array $row, string $group, string $persona): bool
     return $group === 'note' || ($row['persona_id'] ?? null) === $persona;
 }
 
-function recordOperation(string $owner, string $persona, string $group, string $op, array $args): array
+function recordTimestamps(array $row): array
 {
-    if (!preg_match('/\A[0-9a-f]{32}\z/', $persona)) {
+    return array_intersect_key($row, array_flip(['created_at', 'edited_at']));
+}
+
+function recordOperation(string $owner, string $persona, string $group, string $op, array $args, bool $includeTimes = false): array
+{
+    // Personal notes can also be edited directly, without an agent or persona.
+    if (($group !== 'note' || $persona !== '') && !preg_match('/\A[0-9a-f]{32}\z/', $persona)) {
         throw new InvalidArgumentException();
     }
     $write = in_array($op, ['create', 'update', 'delete'], true);
-    return withRecordStore($owner, $group, $write, static function (array &$rows) use ($group, $persona, $op, $args): array {
+    return withRecordStore($owner, $group, $write, static function (array &$rows) use ($group, $persona, $op, $args, $includeTimes): array {
         $matches = [];
         foreach ($rows as $i => $row) {
             if (!recordInScope($row, $group, $persona)) {
@@ -138,7 +144,7 @@ function recordOperation(string $owner, string $persona, string $group, string $
             do {
                 $id = bin2hex(random_bytes(16));
             } while (in_array($id, array_column($rows, 'id'), true));
-            $rows[] = ['id' => $id] + ($group === 'memory' ? ['persona_id' => $persona] : []);
+            $rows[] = ['id' => $id, 'created_at' => utcNow()] + ($group === 'memory' ? ['persona_id' => $persona] : []);
             $index = array_key_last($rows);
         } else {
             if (count($matches) !== 1) {
@@ -152,9 +158,14 @@ function recordOperation(string $owner, string $persona, string $group, string $
             return ['id' => $id, 'deleted' => true];
         }
         if ($op === 'create' || $op === 'update') {
-            $rows[$index] = array_intersect_key($args, array_flip(['title','content'])) + $rows[$index];
+            $fields = array_intersect_key($args, array_flip(['title','content']));
+            if ($op === 'update' && array_diff_assoc($fields, $rows[$index])) {
+                $rows[$index]['edited_at'] = utcNow();
+            }
+            $rows[$index] = $fields + $rows[$index];
             if ($op === 'update') {
-                return ['id' => $id, 'updated' => true] + $args; // Do not disclose unrequested fields.
+                // Keep the tool result unchanged. Only the signed-in library needs timestamps.
+                return ['id' => $id, 'updated' => true] + $args + ($includeTimes ? recordTimestamps($rows[$index]) : []);
             }
         }
         $row = $rows[$index];
