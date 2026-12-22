@@ -116,8 +116,8 @@ html:not(.using-touch) .record-row:hover .record-stamp, .record-row.is-tapped .r
 .tool-call summary::-webkit-details-marker { display: none; }
 .tool-call summary:hover { background: #e9e9e9; }
 .tool-call summary span:last-child { white-space: nowrap; color: var(--muted); font-variant-numeric: tabular-nums; }
-.tool-call summary::after { content: '▸'; margin-left: auto; padding-left: .25rem; }
-.tool-call[open] summary::after { content: '▾'; }
+.tool-call summary::after { content: '\25B8'; margin-left: auto; padding-left: .25rem; }
+.tool-call[open] summary::after { content: '\25BE'; }
 .tool-call[data-status="error"] summary { color: #852828; }
 .tool-call pre { margin: 0; padding: .65rem .8rem; border-top: 1px solid var(--line); font-size: .8125rem; white-space: pre-wrap; overflow-wrap: anywhere; }
 .persona-tools { min-width: 0; border: 1px solid var(--line); padding: .65rem; }
@@ -232,8 +232,8 @@ html:not(.using-touch) .record-row:hover .record-stamp, .record-row.is-tapped .r
 .record-entry summary { display: flex; flex-wrap: wrap; align-items: baseline; gap: .1rem .5rem; cursor: pointer; padding: .7rem 3.25rem .7rem .85rem; }
 .record-entry summary::-webkit-details-marker { display: none; }
 .record-title { min-width: 0; flex: 1 1 11rem; font-weight: 600; }
-.record-title::before { content: '▸ '; }
-.record-entry[open] .record-title::before { content: '▾ '; }
+.record-title::before { content: '\25B8\20'; }
+.record-entry[open] .record-title::before { content: '\25BE\20'; }
 .record-stamp { margin-left: auto; cursor: text; }
 .record-modified { position: relative; padding: 0 .25rem; border: 0; background: transparent; font-size: 1rem; line-height: 1; font-weight: bold; cursor: help; }
 .record-modified:is(:hover, :focus-visible)::after, .using-touch .is-tapped .record-modified:focus::after {
