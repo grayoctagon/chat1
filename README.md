@@ -42,6 +42,8 @@ Das **ℹ️** neben **Modell** fragt die zum eingegebenen Endpunkt gehörende `
 
 ### Personas und Systemprompts
 
+**Duplizieren** erstellt eine eigenständige Persona mit dem Namenszusatz `(Kopie vom YYYY-MM-DD)`. Beschreibung, Systemprompt und alle Tool-Einstellungen werden übernommen. Agenten bleiben ausschließlich mit dem Original verknüpft. Im Dialog wählst du, ob die aktiven Memories als unabhängige Kopien mit neuen IDs übernommen werden sollen. Der Papierkorb wird nicht kopiert.
+
 Unter **Einstellungen → Personas** kannst du einen Systemprompt anlegen und für mehrere Agenten verwenden. Name und Beschreibung dienen nur der Übersicht. Unter **Agenten → Bearbeiten** wählst du aus, welcher Systemprompt gilt:
 
 - **Ohne Persona:** Das Feld für den eigenen Systemprompt des Agenten ist sichtbar.

@@ -51,7 +51,7 @@ function personaInput(): array
 {
     $persona = [
         'id' => field('persona_id', 32),
-        'name' => trim(field('name', 320)),
+        'name' => trim(field('name')),
         'description' => trim(field('description', 2000)),
         'system_prompt' => promptInput(),
     ];
@@ -102,12 +102,14 @@ function personaInput(): array
 
 function savePersona(string $user, array $persona): void
 {
-    if (!preg_match('/\A[^\p{Cc}]{1,80}\z/u', $persona['name']) || !preg_match('/\S/u', $persona['name'])) {
-        throw new Problem('Bitte einen Namen mit 1 bis 80 Zeichen eingeben.', 422);
-    }
     updateUserSettings($user, static function (array &$settings) use ($persona): void {
         $ids = array_column($settings['personas'] ?? [], 'id');
         $index = array_search($persona['id'], $ids, true);
+        // A generated copy suffix may take an unchanged name past the normal limit.
+        $unchanged = $index !== false && $settings['personas'][$index]['name'] === $persona['name'];
+        if (!$unchanged && (!preg_match('/\A[^\p{Cc}]{1,80}\z/u', $persona['name']) || !preg_match('/\S/u', $persona['name']))) {
+            throw new Problem('Bitte einen Namen mit 1 bis 80 Zeichen eingeben.', 422);
+        }
         // A stale checkbox form must never silently turn a confirmation into automatic access.
         if ($index !== false && !isset($_POST['tool_modes'])) {
             $old = $settings['personas'][$index];
@@ -132,6 +134,40 @@ function savePersona(string $user, array $persona): void
         }
         $settings['personas'][$index] = $persona;
     });
+}
+
+function duplicatePersona(string $user, string $sourceId, bool $withMemories, string $timezone): void
+{
+    $copiedIds = [];
+    try {
+        updateUserSettings($user, static function (array &$settings) use ($user, $sourceId, $withMemories, $timezone, &$copiedIds): void {
+            $ids = array_column($settings['personas'] ?? [], 'id');
+            $index = array_search($sourceId, $ids, true);
+            if ($index === false) {
+                throw new Problem('Persona nicht gefunden.', 404);
+            }
+            // Agent assignments live on the agents, not on the persona.
+            $copy = $settings['personas'][$index];
+            do {
+                $copy['id'] = bin2hex(random_bytes(16));
+            } while (in_array($copy['id'], $ids, true));
+            $date = (new DateTimeImmutable('now', new DateTimeZone($timezone)))->format('Y-m-d');
+            $copy['name'] .= ' (Kopie vom ' . $date . ')';
+            if ($withMemories) {
+                $copiedIds = copyPersonaMemories($user, $sourceId, $copy['id']);
+            }
+            $settings['personas'][] = $copy;
+        });
+    } catch (Throwable $failure) {
+        // If saving the settings failed, remove only the records created by this request.
+        if ($copiedIds) {
+            withRecordStore($user, 'memory', true, static function (array &$rows) use ($copiedIds): array {
+                $rows = array_values(array_filter($rows, static fn(array $row): bool => !isset($copiedIds[$row['id']])));
+                return [];
+            });
+        }
+        throw $failure;
+    }
 }
 
 function deletePersona(string $user, string $id): void

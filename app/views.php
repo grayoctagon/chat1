@@ -682,6 +682,8 @@ function personaList(string $csrf, array $personas, array $agents): void
                                 <td>
                                     <div class="agent-actions">
                                         <a href="./?view=settings&amp;persona=<?= e($persona['id']) ?>#persona-form">Bearbeiten</a>
+                                        <button class="quiet" type="button" aria-haspopup="dialog" aria-controls="duplicate-persona"
+                                            data-duplicate-persona="<?= e($persona['id']) ?>" data-name="<?= e($persona['name']) ?>">Duplizieren</button>
                                         <form action="./" method="post" data-confirm="Persona „<?= e($persona['name']) ?>“ löschen? Die zugeordneten Agenten bleiben mit ihren eigenen Systemprompts erhalten.">
                                             <?php actionFields($csrf, 'delete_persona'); ?>
                                             <input type="hidden" name="persona_id" value="<?= e($persona['id']) ?>">
@@ -694,6 +696,20 @@ function personaList(string $csrf, array $personas, array $agents): void
                     </tbody>
                 </table>
             </div>
+            <dialog class="model-dialog" id="duplicate-persona" aria-labelledby="duplicate-persona-title" aria-describedby="duplicate-persona-question">
+                <h2 id="duplicate-persona-title">Persona duplizieren</h2>
+                <form action="./" method="post" class="stack">
+                    <?php actionFields($csrf, 'duplicate_persona'); ?>
+                    <input type="hidden" name="persona_id">
+                    <p id="duplicate-persona-question">Möchtest du die Memories von „<strong data-copy-name></strong>“ mitkopieren?</p>
+                    <p class="hint">Die Kopie übernimmt keine Agenten. Kopierte Memories sind unabhängig vom Original. Der Papierkorb bleibt außen vor.</p>
+                    <div class="actions">
+                        <button type="submit" name="copy_memories" value="1">Mit Memories</button>
+                        <button type="submit" name="copy_memories" value="0">Ohne Memories</button>
+                        <button type="button" data-cancel autofocus>Abbrechen</button>
+                    </div>
+                </form>
+            </dialog>
         <?php endif; ?>
     </section>
     <?php

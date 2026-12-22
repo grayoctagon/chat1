@@ -506,6 +506,18 @@ for (const form of document.querySelectorAll('form[data-confirm]')) {
 }
 if (timeline?.querySelector('.message') && !accessDialog?.open) scrollToChatEnd();
 
+const duplicatePersonaDialog = document.querySelector('#duplicate-persona');
+if (duplicatePersonaDialog) {
+    for (const button of document.querySelectorAll('[data-duplicate-persona]')) {
+        button.addEventListener('click', () => {
+            duplicatePersonaDialog.querySelector('[name=persona_id]').value = button.dataset.duplicatePersona;
+            duplicatePersonaDialog.querySelector('[data-copy-name]').textContent = button.dataset.name;
+            duplicatePersonaDialog.showModal();
+        });
+    }
+    duplicatePersonaDialog.querySelector('[data-cancel]').addEventListener('click', () => duplicatePersonaDialog.close());
+}
+
 const personaSelect = document.querySelector('#agent-form select[name="persona_id"]');
 if (personaSelect) {
     const ownPrompt = personaSelect.form.elements.namedItem('system_prompt');

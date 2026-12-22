@@ -115,6 +115,25 @@ function recordInScope(array $row, string $group, string $persona): bool
     return $group === 'note' || ($row['persona_id'] ?? null) === $persona;
 }
 
+function copyPersonaMemories(string $user, string $sourceId, string $targetId): array
+{
+    return withRecordStore($user, 'memory', true, static function (array &$rows, array &$trash) use ($sourceId, $targetId): array {
+        $used = array_fill_keys(array_merge(array_column($rows, 'id'), array_column($trash, 'id')), true);
+        $copied = [];
+        foreach ($rows as $row) {
+            if (!recordInScope($row, 'memory', $sourceId)) {
+                continue;
+            }
+            do {
+                $id = bin2hex(random_bytes(16));
+            } while (isset($used[$id]));
+            $used[$id] = $copied[$id] = true;
+            $rows[] = ['id' => $id, 'persona_id' => $targetId] + $row;
+        }
+        return $copied;
+    });
+}
+
 function recordTimestamps(array $row): array
 {
     return array_intersect_key($row, array_flip(['created_at', 'edited_at']));

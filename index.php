@@ -138,6 +138,14 @@ try {
                     $editPersona = personaInput();
                     savePersona($user['id'], $editPersona);
                     redirect('?view=settings&saved=persona#personas');
+                case 'duplicate_persona':
+                    $settings = true;
+                    $withMemories = match (field('copy_memories', 1)) {
+                        '1' => true, '0' => false,
+                        default => throw new Problem('Bitte auswählen, ob Memories kopiert werden sollen.', 422),
+                    };
+                    duplicatePersona($user['id'], field('persona_id', 32), $withMemories, $config['timezone'] ?? 'Europe/Vienna');
+                    redirect('?view=settings&saved=persona_duplicated#personas');
                 case 'delete_persona':
                     $settings = true;
                     deletePersona($user['id'], field('persona_id', 32));
@@ -213,6 +221,7 @@ try {
             $notice = match ($_GET['saved'] ?? '') {
                 'profile' => 'Profil gespeichert.', 'password' => 'Passwort geändert.',
                 'persona' => 'Persona gespeichert.', 'persona_removed' => 'Persona entfernt.',
+                'persona_duplicated' => 'Persona dupliziert.',
                 'agent' => 'Agent gespeichert.', 'duplicated' => 'Agent dupliziert.',
                 'removed' => 'Agent entfernt.', default => null,
             };
