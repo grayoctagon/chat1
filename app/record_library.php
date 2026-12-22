@@ -79,19 +79,22 @@ function recordLibrary(string $owner, string $action): array
         if ($group === 'memory' && !in_array($persona, array_column(userSettings($owner)['personas'] ?? [], 'id'), true)) {
             throw new Problem('Persona nicht gefunden. Bitte die Einstellungen neu laden.', 404);
         }
-        if ($action === 'records_update') {
+        if ($action === 'records_create' || $action === 'records_update') {
+            $operation = $action === 'records_create' ? 'create' : 'update';
             $fields = [
-                'id' => field('id', 32),
                 'title' => field('title', 1024),
                 // Multipart forms transmit textarea line breaks as CRLF.
                 'content' => str_replace("\r\n", "\n", field('content', 24000)),
             ];
+            if ($operation === 'update') {
+                $fields['id'] = field('id', 32);
+            }
             try {
                 validateRecordFields($fields);
             } catch (InvalidArgumentException) {
                 throw new Problem('Bitte einen einzeiligen Titel und einen Inhalt mit höchstens 12.000 UTF-8-Bytes eingeben.', 422);
             }
-            $result = recordOperation($owner, $persona, $group, 'update', $fields, includeTimes: true);
+            $result = recordOperation($owner, $persona, $group, $operation, $fields, includeTimes: true);
             if (isset($result['error'])) {
                 throw new Problem('Eintrag nicht gefunden.', 404);
             }

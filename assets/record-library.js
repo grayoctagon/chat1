@@ -3,6 +3,8 @@ for (const body of document.querySelectorAll('.record-body')) {
     const section = body.closest('.record-library');
     const persona = body.querySelector('select');
     const tabs = [...body.querySelectorAll('[role=tab]')];
+    const add = body.querySelector('.record-add');
+    const draft = body.querySelector('.record-new');
     const search = body.querySelector('input[type=search]');
     const exportButton = body.querySelector('[data-export]');
     const upload = body.querySelector('[data-import]');
@@ -43,6 +45,49 @@ for (const body of document.querySelectorAll('.record-body')) {
         }
     }
 
+    function openEditor(row, item, onSave, onCancel) {
+        const form = editorTemplate.content.firstElementChild.cloneNode(true);
+        const {title, content} = form.elements;
+        title.value = item?.title ?? '';
+        content.value = item?.content ?? '';
+        row.replaceChildren(form);
+        title.focus();
+        form.querySelector('[data-cancel]').addEventListener('click', onCancel);
+        form.addEventListener('submit', async event => {
+            event.preventDefault();
+            const scope = request;
+            const data = new FormData(form);
+            if (item) data.set('id', item.id);
+            const alert = form.querySelector('[role=alert]');
+            alert.hidden = true;
+            for (const control of form.elements) control.disabled = true;
+            try {
+                const saved = await records(item ? 'records_update' : 'records_create', data);
+                if (scope === request) onSave(saved);
+            } catch (problem) {
+                report(problem, alert);
+                for (const control of form.elements) control.disabled = false;
+            }
+        });
+    }
+
+    add.addEventListener('click', () => {
+        if (draft.firstElementChild) {
+            draft.querySelector('input').focus();
+            return;
+        }
+        openEditor(draft, null, saved => {
+            draft.replaceChildren();
+            entries.push(saved);
+            selectTab(tabs[0]);
+            saved.row.querySelector('details').open = true;
+            saved.row.querySelector('summary').focus();
+        }, () => {
+            draft.replaceChildren();
+            add.focus();
+        });
+    });
+
     function entryRow(item) {
         const row = rowTemplate.content.firstElementChild.cloneNode(true);
         const details = row.querySelector('details');
@@ -57,39 +102,18 @@ for (const body of document.querySelectorAll('.record-body')) {
         }
         display();
         edit.addEventListener('click', () => {
-            const form = editorTemplate.content.firstElementChild.cloneNode(true);
-            const {title, content} = form.elements;
-            title.value = item.title;
-            content.value = item.content;
-            row.replaceChildren(form);
-            title.focus();
-            form.querySelector('[data-cancel]').addEventListener('click', () => {
+            openEditor(row, item, saved => {
+                item.title = saved.title;
+                item.content = saved.content;
+                item.edited_at = saved.edited_at;
+                const visible = panel(active).contains(row);
+                details.open = true;
+                display();
+                if (active.dataset.tab === 'search') showEntries();
+                if (visible) (row.isConnected ? edit : search).focus();
+            }, () => {
                 display();
                 edit.focus();
-            });
-            form.addEventListener('submit', async event => {
-                event.preventDefault();
-                const scope = request;
-                const data = new FormData(form);
-                data.set('id', item.id);
-                const alert = form.querySelector('[role=alert]');
-                alert.hidden = true;
-                for (const control of form.elements) control.disabled = true;
-                try {
-                    const saved = await records('records_update', data);
-                    if (scope !== request) return; // The user switched personas or reloaded the library.
-                    item.title = saved.title;
-                    item.content = saved.content;
-                    item.edited_at = saved.edited_at;
-                    const visible = panel(active).contains(row);
-                    details.open = true;
-                    display();
-                    if (active.dataset.tab === 'search') showEntries();
-                    if (visible) (row.isConnected ? edit : search).focus();
-                } catch (problem) {
-                    report(problem, alert);
-                    for (const control of form.elements) control.disabled = false;
-                }
             });
         });
         return row;
@@ -158,6 +182,8 @@ for (const body of document.querySelectorAll('.record-body')) {
         request?.abort();
         const controller = new AbortController();
         request = controller;
+        add.disabled = true;
+        draft.replaceChildren();
         entries = [];
         error.hidden = true;
         for (const view of body.querySelectorAll('[data-entries]')) {
@@ -168,6 +194,7 @@ for (const body of document.querySelectorAll('.record-body')) {
             const archive = await records('records_list', new FormData(), controller.signal);
             if (request !== controller) return;
             entries = archive[section.id];
+            add.disabled = false;
             showEntries();
         } catch (problem) {
             if (request === controller) {

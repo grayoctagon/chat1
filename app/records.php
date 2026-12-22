@@ -163,10 +163,9 @@ function recordOperation(string $owner, string $persona, string $group, string $
                 $rows[$index]['edited_at'] = utcNow();
             }
             $rows[$index] = $fields + $rows[$index];
-            if ($op === 'update') {
-                // Keep the tool result unchanged. Only the signed-in library needs timestamps.
-                return ['id' => $id, 'updated' => true] + $args + ($includeTimes ? recordTimestamps($rows[$index]) : []);
-            }
+            // Only the signed-in library needs timestamps. Keep tool results unchanged.
+            $result = $op === 'update' ? ['id' => $id, 'updated' => true] + $args : ['id' => $id] + $fields;
+            return $result + ($includeTimes ? recordTimestamps($rows[$index]) : []);
         }
         $row = $rows[$index];
         $header = ['id' => $id, 'title' => $row['title']];

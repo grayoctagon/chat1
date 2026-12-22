@@ -78,7 +78,7 @@ try {
     $user = sessionUser();
     $csrf = $_SESSION['csrf'];
     $method = $_SERVER['REQUEST_METHOD'];
-    $libraryRequest = $method === 'POST' && in_array($_POST['action'] ?? null, ['records_list', 'records_import', 'records_update'], true);
+    $libraryRequest = $method === 'POST' && in_array($_POST['action'] ?? null, ['records_list', 'records_import', 'records_create', 'records_update'], true);
     $modelLookup = $method === 'POST' && ($_POST['action'] ?? null) === 'list_agent_models';
     $historyEdit = $method === 'POST' && in_array($_POST['action'] ?? null, ['rename_chat', 'delete_chat'], true);
     $chatStream = $method === 'POST' && ($_SERVER['HTTP_ACCEPT'] ?? '') === 'text/event-stream'
@@ -120,6 +120,7 @@ try {
             switch ($action) {
                 case 'records_list':
                 case 'records_import':
+                case 'records_create':
                 case 'records_update':
                     session_write_close();
                     jsonResponse(recordLibrary($user['id'], $action));

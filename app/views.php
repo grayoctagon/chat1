@@ -595,13 +595,17 @@ function recordPanel(string $csrf, string $group, array $personas, bool $standal
                         </select>
                     </label>
                 <?php endif; ?>
-                <div class="record-tabs" role="tablist" aria-label="<?= $label ?>">
-                    <?php foreach ($tabs as $tab => $text): ?>
-                        <button type="button" role="tab" data-tab="<?= $tab ?>" id="<?= $id ?>-tab-<?= $tab ?>"
-                            aria-controls="<?= $id ?>-<?= $tab ?>" aria-selected="<?= $tab === 'list' ? 'true' : 'false' ?>"
-                            tabindex="<?= $tab === 'list' ? '0' : '-1' ?>"><?= $text ?></button>
-                    <?php endforeach; ?>
+                <div class="record-tabs">
+                    <div role="tablist" aria-label="<?= $label ?>">
+                        <?php foreach ($tabs as $tab => $text): ?>
+                            <button type="button" role="tab" data-tab="<?= $tab ?>" id="<?= $id ?>-tab-<?= $tab ?>"
+                                aria-controls="<?= $id ?>-<?= $tab ?>" aria-selected="<?= $tab === 'list' ? 'true' : 'false' ?>"
+                                tabindex="<?= $tab === 'list' ? '0' : '-1' ?>"><?= $text ?></button>
+                        <?php endforeach; ?>
+                    </div>
+                    <button type="button" class="record-add" title="Element hinzufügen" aria-label="Element hinzufügen">✚</button>
                 </div>
+                <div class="record-row record-new"></div>
                 <?php foreach (['list','search'] as $tab): ?>
                     <section role="tabpanel" id="<?= $id ?>-<?= $tab ?>" aria-labelledby="<?= $id ?>-tab-<?= $tab ?>"<?= $tab === 'search' ? ' hidden' : '' ?>>
                         <?php if ($tab === 'search'): ?>

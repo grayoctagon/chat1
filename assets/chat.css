@@ -219,12 +219,16 @@ html:not(.using-touch) .record-row:hover .record-stamp, .record-row.is-tapped .r
 .workspace-scroll .record-body { padding: 0; }
 .record-scope { display: block; margin-bottom: .85rem; }
 .record-tabs { display: flex; margin-bottom: 1rem; border-bottom: 1px solid #929292; }
+.record-tabs [role=tablist] { display: flex; min-width: 0; }
 .record-tabs button { padding: .5rem .85rem; border: 0; background: transparent; }
+.record-tabs .record-add { margin-left: auto; flex: 0 0 2.5rem; padding: 0; color: #167436; font-size: 1.3rem; line-height: 1; }
 .record-tabs button:hover { background: #dedede; }
 .record-tabs button[aria-selected="true"] { background: #292929; color: white; }
 .record-body [role=status]:not(:empty) { margin: .65rem 0; }
 .record-row { position: relative; border: 1px solid var(--line); background: white; overflow-wrap: anywhere; }
 .record-row + .record-row { border-top: 0; }
+.record-new:empty { display: none; }
+.record-new { margin-bottom: 1rem; }
 .record-entry summary { display: flex; flex-wrap: wrap; align-items: baseline; gap: .1rem .5rem; cursor: pointer; padding: .7rem 3.25rem .7rem .85rem; }
 .record-entry summary::-webkit-details-marker { display: none; }
 .record-title { min-width: 0; flex: 1 1 11rem; font-weight: 600; }
@@ -251,5 +255,6 @@ html:not(.using-touch) .record-row:hover .record-stamp, .record-row.is-tapped .r
     .record-stamp .record-modified:is(:hover, :focus-visible)::after, .using-touch .is-tapped .record-modified:focus::after {
         content: 'Zuletzt bearbeitet:\A' attr(data-edited); white-space: pre-line;
     }
-    .record-tabs button { flex: auto; font-size: .86rem; padding: .55rem .25rem; overflow-wrap: anywhere; }
+    .record-tabs [role=tablist] { flex: auto; }
+    .record-tabs [role=tab] { flex: auto; font-size: .86rem; padding: .55rem .25rem; overflow-wrap: anywhere; }
 }
