@@ -264,12 +264,22 @@ function agentAvailableForNewChat(array $agent, array $config): bool
     return !($agent['is_draft'] ?? false) && agentProblems($agent, $config) === [];
 }
 
-function createAgent(string $user): string
+function createAgent(string $user, ?string $copyFrom = null, string $timezone = 'Europe/Vienna'): string
 {
     $id = bin2hex(random_bytes(16));
-    updateUserSettings($user, static function (array &$settings) use ($id): void {
+    updateUserSettings($user, static function (array &$settings) use ($id, $copyFrom, $timezone): void {
         if (count($settings['agents'] ?? []) >= 30) {
             throw new Problem('Es sind höchstens 30 Agenten pro Konto möglich.', 422);
+        }
+        if ($copyFrom !== null) {
+            // Copy stored settings under the account lock, including the token and persona reference.
+            $copy = findAgent($settings['agents'] ?? [], $copyFrom) ?? throw new Problem('Agent nicht gefunden.', 404);
+            $date = (new DateTimeImmutable('now', new DateTimeZone($timezone)))->format('Y-m-d');
+            $copy['id'] = $id;
+            $name = $copy['nickname'] !== '' ? $copy['nickname'] : 'Agent ohne Namen';
+            $copy['nickname'] = $name . ' (Kopie vom ' . $date . ')';
+            $settings['agents'][] = $copy;
+            return;
         }
         $settings['agents'][] = ['id' => $id, 'is_draft' => true, 'protocol' => 'openai',
             'nickname' => '', 'endpoint' => '', 'model' => '', 'api_token' => '',
@@ -286,7 +296,7 @@ function saveAgent(string $user, string $id, array $config): void
     $keepDraft = field('is_draft', 1) === '1';
     $limit = field('max_tokens_enabled') === '1' ? trim(field('max_tokens', 8)) : null;
     $settings = ['id' => $id, 'protocol' => field('protocol', 24),
-        'nickname' => trim(field('nickname', 60)), 'endpoint' => trim(field('endpoint', 1024)),
+        'endpoint' => trim(field('endpoint', 1024)),
         'model' => trim(field('model', 160)),
         'reasoning_effort' => field('thinking_enabled') === '1' ? field('reasoning_effort', 12) : null,
         'max_tokens' => $limit === null ? null : (tokenLimit($limit) ?: $limit)];
@@ -298,6 +308,8 @@ function saveAgent(string $user, string $id, array $config): void
             if ($agent['id'] !== $settings['id']) {
                 continue;
             }
+            // A generated copy suffix can take the saved name beyond the normal limit.
+            $settings['nickname'] = trim(field('nickname', max(60, strlen($agent['nickname']))));
             // An older form may not contain the new fields; an explicit empty value clears one.
             $selected = $personaId ?? $agent['persona_id'] ?? '';
             if ($selected !== '' && !in_array($selected, array_column($preferences['personas'] ?? [], 'id'), true)) {

@@ -34,7 +34,9 @@ Beide Protokolle unterstützen Streaming und Tool-Aufrufe. Beim Wechsel passt da
 
 **Optionale Modellparameter werden nur gesendet, wenn ihre Checkbox aktiviert ist.** Chat Completions verwendet `reasoning_effort` und `max_completion_tokens` (bei anderen Anbietern `max_tokens`), die Responses API verwendet `reasoning.effort` und `max_output_tokens`. Ohne Häkchen fehlt das jeweilige Feld vollständig im API-Request – auch wenn im Formular ein Wert angezeigt wird. Dann gilt das Standardverhalten des Anbieters.
 
-In der Agententabelle kann man Agenten bearbeiten oder löschen. **Agent hinzufügen** legt sofort einen Entwurf (`is_draft`) an und öffnet die getrennte Eingabemaske. Unvollständige Angaben sind speicherbar. Ein Agent wird für neue Chats erst angeboten, wenn seine Angaben gültig sind und **Ist Entwurf** ausgeschaltet ist. Beim Löschen bleiben bestehende Chatverläufe erhalten.
+**Agent hinzufügen** legt sofort einen Entwurf (`is_draft`) an und öffnet die getrennte Eingabemaske. Unvollständige Angaben sind speicherbar. Ein Agent wird für neue Chats erst angeboten, wenn seine Angaben gültig sind und **Ist Entwurf** ausgeschaltet ist. Beim Löschen bleiben bestehende Chatverläufe erhalten.
+
+Mit **Duplizieren** in der Agententabelle erstellst du eine eigenständig bearbeitbare Kopie mit neuer ID und dem Namenszusatz `(Kopie vom YYYY-MM-DD)`. Alle gespeicherten Einstellungen einschließlich API-Token und Entwurfsstatus bleiben erhalten. Ist eine Persona verknüpft, verwenden Original und Kopie dieselbe Persona und damit dieselben Memories.
 
 Das **ℹ️** neben **Modell** fragt die zum eingegebenen Endpunkt gehörende `/models`-Liste ab, ohne den Agenten zu speichern. Tokenpreise werden angezeigt, wenn der Anbieter sie mitliefert. Für die offizielle OpenAI-API sind Standard-Listenpreise ausgewählter Modelle hinterlegt und mit ihrem Stand gekennzeichnet; OpenAIs `/models` liefert selbst keine Preise.
 

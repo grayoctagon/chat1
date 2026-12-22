@@ -789,6 +789,11 @@ function agentList(string $csrf, array $agents, array $config, array $personas):
                                 <td>
                                     <div class="agent-actions">
                                         <a href="./?view=settings&amp;agent=<?= e($agent['id']) ?>#agent-form">Bearbeiten</a>
+                                        <form action="./" method="post">
+                                            <?php actionFields($csrf, 'duplicate_agent'); ?>
+                                            <input type="hidden" name="agent_id" value="<?= e($agent['id']) ?>">
+                                            <button class="quiet">Duplizieren</button>
+                                        </form>
                                         <form action="./" method="post" data-confirm="Agent löschen? Bestehende Chatverläufe bleiben erhalten.">
                                             <?php actionFields($csrf, 'delete_agent'); ?>
                                             <input type="hidden" name="agent_id" value="<?= e($agent['id']) ?>">
@@ -826,7 +831,7 @@ function agentEditor(string $csrf, array $agent, array $config, array $personas)
                 <ul class="agent-problems hint"><?php foreach ($problems as $problem): ?><li><?= e($problem) ?></li><?php endforeach; ?></ul>
             <?php endif; ?>
             <div class="field-grid">
-                <label>Nickname<input name="nickname" maxlength="60" value="<?= e($agent['nickname']) ?>"></label>
+                <label>Nickname<input name="nickname" maxlength="<?= max(60, strlen($agent['nickname'])) ?>" value="<?= e($agent['nickname']) ?>"></label>
                 <div class="model-field">
                     <div class="model-field-label">
                         <label for="agent-model">Modell</label>

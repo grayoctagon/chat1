@@ -146,6 +146,10 @@ try {
                     $settings = true;
                     $agentId = createAgent($user['id']);
                     redirect('?view=settings&agent=' . $agentId . '#agent-form');
+                case 'duplicate_agent':
+                    $settings = true;
+                    createAgent($user['id'], field('agent_id', 32), $config['timezone'] ?? 'Europe/Vienna');
+                    redirect('?view=settings&saved=duplicated#agents');
                 case 'save_agent':
                     $settings = true;
                     $agentId = field('agent_id', 32);
@@ -209,7 +213,8 @@ try {
             $notice = match ($_GET['saved'] ?? '') {
                 'profile' => 'Profil gespeichert.', 'password' => 'Passwort geändert.',
                 'persona' => 'Persona gespeichert.', 'persona_removed' => 'Persona entfernt.',
-                'agent' => 'Agent gespeichert.', 'removed' => 'Agent entfernt.', default => null,
+                'agent' => 'Agent gespeichert.', 'duplicated' => 'Agent dupliziert.',
+                'removed' => 'Agent entfernt.', default => null,
             };
         }
     } catch (Problem $failure) {

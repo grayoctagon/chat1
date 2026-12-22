@@ -142,6 +142,7 @@ html:not(.using-touch) .record-row:hover .record-stamp, .record-row.is-tapped .r
 .agent-editor .stack, .agent-editor label { min-width: 0; }
 .agent-editor .stack { grid-template-columns: minmax(0, 1fr); }
 .agent-actions { display: flex; flex-wrap: wrap; align-items: center; gap: .2rem .8rem; }
+#agents .agent-actions { white-space: nowrap; }
 .agent-editor { background: #fff; }
 .share-dialog { position: fixed; inset: 0; margin: auto; width: min(calc(100% - 2rem), 52rem); max-height: 88vh; max-height: 88dvh; padding: clamp(.85rem, 3vw, 1.5rem); overflow: auto; border: 1px solid #929292; background: var(--paper); color: inherit; box-shadow: 0 .75rem 2rem #0003; }
 .share-dialog::backdrop { background: rgb(0 0 0 / 30%); }
@@ -257,6 +258,8 @@ html:not(.using-touch) .record-row:hover .record-stamp, .record-row.is-tapped .r
 .record-body [data-import] { grid-template-columns: minmax(0, 1fr); }
 .record-body :is(input, select) { min-width: 0; max-width: 100%; }
 @media (max-width: 520px) {
+    #agents { padding-inline: .5rem; }
+    #agents .agent-table :is(th, td) { padding-inline: .2rem; font-size: .8125rem; }
     .record-body { padding-inline: .75rem; }
     .record-stamp .record-modified:is(:hover, :focus-visible)::after, .using-touch .is-tapped .record-modified:focus::after {
         content: 'Zuletzt bearbeitet:\A' attr(data-edited); white-space: pre-line;
