@@ -2,6 +2,8 @@
 declare(strict_types=1);
 if (!defined('CHAT1')) { http_response_code(404); exit; }
 
+require_once __DIR__ . '/tool_storage.php';
+
 final class Problem extends RuntimeException {}
 
 function utcNow(): string
@@ -32,6 +34,11 @@ function ensureDirectory(string $path): void
 function writeJson(string $path, array $data): void
 {
     $json = json_encode($data, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_PRETTY_PRINT) . "\n";
+    writeAtomic($path, $json);
+}
+
+function writeAtomic(string $path, string $json): void
+{
     $temporary = dirname($path) . '/.write-' . bin2hex(random_bytes(12));
     try {
         if (file_put_contents($temporary, $json, LOCK_EX) !== strlen($json)

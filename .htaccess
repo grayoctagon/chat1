@@ -1,3 +1,6 @@
 <Files "README.md">
     Require all denied
 </Files>
+<Files "web_fetch.py">
+    Require all denied
+</Files>

@@ -391,21 +391,21 @@ function complete(array $agent, array $messages, array $config, array $personas,
     }
     $context = ['timezone' => $timezone, 'default_timezone' => $config['timezone'] ?? 'UTC',
         'persona_id' => $agent['persona_id'] ?? ''] + $runtime;
-    $request = static fn(array $body, ?callable $delta): array =>
-        requestModelRound($endpoint, $agent['api_token'], $body, $delta);
+    $request = static fn(array $body, ?callable $delta, ?callable $progress): array =>
+        requestModelRound($endpoint, $agent['api_token'], $body, $delta, $progress);
     return toolConversation($payload, agentTools($agent, $personas), $context, $request, $onDelta, $onTool);
 }
 
-function requestModelRound(array $endpoint, string $token, array $payload, ?callable $onDelta): array
+function requestModelRound(array $endpoint, string $token, array $payload, ?callable $onDelta, ?callable $progress = null): array
 {
     if ($onDelta !== null) {
-        return streamCompletion($endpoint, $token, $payload, $onDelta);
+        return streamCompletion($endpoint, $token, $payload, $onDelta, $progress);
     }
     [$status, $result] = modelRequest($endpoint, $token, 40.0, json_encode($payload, JSON_THROW_ON_ERROR));
     return parseModelResponse($status, json_decode($result ?? '', true, 64), $payload);
 }
 
-function streamCompletion(array $endpoint, string $token, array $payload, callable $onDelta): array
+function streamCompletion(array $endpoint, string $token, array $payload, callable $onDelta, ?callable $progress = null): array
 {
     $request = json_encode($payload, JSON_THROW_ON_ERROR);
     [$status, $stream, $contentType] = openModelResponse($endpoint, $token, 40.0, $request, 'text/event-stream, application/json');
@@ -415,7 +415,7 @@ function streamCompletion(array $endpoint, string $token, array $payload, callab
     try {
         if ($status >= 200 && $status < 300 && $contentType === 'text/event-stream') {
             return isset($payload['input'])
-                ? readResponsesStream($stream, $onDelta) : readCompletionStream($stream, $onDelta);
+                ? readResponsesStream($stream, $onDelta, $progress) : readCompletionStream($stream, $onDelta);
         }
         // Some compatible servers return ordinary JSON even when asked to stream.
         $result = stream_get_contents($stream, 1048577);
@@ -446,6 +446,10 @@ function parseModelResponse(int $status, mixed $response, array $payload): array
         throw new Problem('Dieses Modell unterstützt Tools mit dem gewählten Thinking-Level nicht über Chat Completions. '
             . 'Wähle beim Agenten das Protokoll „OpenAI – Responses API“.', 502);
     }
+    if (in_array($status, [400, 422], true) && (isset($payload['web_search_options'])
+        || in_array('web_search', array_column($payload['tools'] ?? [], 'type'), true))) {
+        throw new Problem('OpenAI hat die Anfrage mit Websuche abgelehnt. Bitte Modell, Protokoll und Tool-Kombination prüfen.', 502);
+    }
     if ($status < 200 || $status >= 300 || !is_array($response)) {
         throw new Problem('Der Modellserver hat keine nutzbare Antwort geliefert. Du kannst dieselbe Nachricht erneut versuchen.', 502);
     }
@@ -454,7 +458,8 @@ function parseModelResponse(int $status, mixed $response, array $payload): array
     }
     $choice = $response['choices'][0] ?? [];
     $message = $choice['message'] ?? [];
-    return modelRound($message['content'] ?? '', $message['tool_calls'] ?? [], $choice['finish_reason'] ?? null);
+    $round = modelRound($message['content'] ?? '', $message['tool_calls'] ?? [], $choice['finish_reason'] ?? null);
+    return chatSearchRound($round, $message['annotations'] ?? [], $message['content'] ?? '');
 }
 
 const MAX_TOOL_CALLS = 6;
@@ -539,12 +544,16 @@ function readCompletionStream($stream, callable $onDelta): array
 {
     $calls = [];
     $answer = '';
+    $annotations = [];
     foreach (modelStreamEvents($stream) as $chunk) {
         if ($chunk === null) {
             ksort($calls);
-            return modelRound($answer, $calls, null);
+            return chatSearchRound(modelRound($answer, $calls, null), $annotations, $answer);
         }
         $choice = $chunk['choices'][0] ?? [];
+        foreach ($choice['delta']['annotations'] ?? $choice['message']['annotations'] ?? [] as $annotation) {
+            $annotations[] = $annotation;
+        }
         if (isset($choice['delta']['tool_calls'])) {
             collectToolDeltas($calls, $choice['delta']['tool_calls']);
         }
@@ -558,7 +567,7 @@ function readCompletionStream($stream, callable $onDelta): array
         }
         if (is_string($choice['finish_reason'] ?? null)) {
             ksort($calls);
-            return modelRound($answer, $calls, $choice['finish_reason']);
+            return chatSearchRound(modelRound($answer, $calls, $choice['finish_reason']), $annotations, $answer);
         }
     }
     throw new Problem('Die Antwort wurde unterbrochen. Du kannst dieselbe Nachricht erneut versuchen.', 502);

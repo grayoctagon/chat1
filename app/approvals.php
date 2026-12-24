@@ -49,7 +49,7 @@ function toolCheckpoint(array &$chat, string $path, string $turn, array $agent, 
 {
     $binding = toolBinding($agent, $personas, writerAccess($chat, $message) ?? []);
     return static function (array $state, ?array $row) use (&$chat, $path, $turn, $agent, $binding, $message, $timezone): void {
-        $saved = ['agent' => $agent['id'], 'binding' => $binding, 'timezone' => $timezone, 'state' => $state];
+        $saved = ['agent' => $agent['id'], 'binding' => $binding, 'timezone' => $timezone, 'state' => storeToolState($path, $state)];
         if ($row !== null) {
             $saved['approval'] = [
                 'id' => bin2hex(random_bytes(16)), 'turn' => $turn, 'agent' => $agent['nickname'],

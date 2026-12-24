@@ -50,7 +50,15 @@ function streamChatTurn(?array $user, string $owner, string $chatId, string $sha
     }
     $emit = static function (array $event): void {
         if ($event['type'] === 'tool') {
+            // Large results become available via the permission-checked detail endpoint after saving.
+            $deferred = strlen($event['activity']['result_json'] ?? '') > TOOL_INLINE_BYTES;
+            if ($deferred) {
+                unset($event['activity']['result_json']);
+            }
             $event['activity'] = toolActivityView($event['activity']);
+            if ($deferred) {
+                $event['activity']['detail'] = 'Details nach Abschluss der Antwort verfügbar.';
+            }
         }
         echo 'data: ', json_encode($event, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE), "\n\n";
         flush();
@@ -255,6 +263,24 @@ try {
         }
         session_write_close();
         $visible = visibleChatMessages($chat, $access);
+        // Re-evaluate the session, grant and history window on each lazy read.
+        if (isset($_GET['tool_message'])) {
+            foreach ($visible as $message) {
+                if ($message['id'] !== $_GET['tool_message']) {
+                    continue;
+                }
+                $step = filter_var($_GET['step'] ?? null, FILTER_VALIDATE_INT);
+                if ($step !== false && isset($message['tool_activity'][$step])) {
+                    try {
+                        $row = loadToolRow(chatPath($owner, $chatId), $message['tool_activity'][$step]);
+                        jsonResponse(['detail' => toolActivityView($row)['detail']]);
+                    } catch (Problem $failure) {
+                        jsonResponse(['error' => $failure->getMessage()], $failure->getCode());
+                    }
+                }
+            }
+            jsonResponse(['error' => 'Tool-Ergebnis nicht gefunden.'], 404);
+        }
         $title = chatTitle($chat, $access);
         $approvals = chatApprovals($chat, $access);
         $waiting = isset($chat['tool_turns'][pendingChatTurn($chat, $access)]['approval']);
@@ -264,7 +290,7 @@ try {
             exit;
         }
         $messages = array_map(static fn(array $m): array => [
-            'nickname' => chatMessageNickname($chat, $m),
+            'id' => $m['id'], 'nickname' => chatMessageNickname($chat, $m), 'citations' => $m['citations'] ?? [],
             'content' => $m['content'], 'role' => $m['role'], 'created_at' => $m['created_at'],
         ] + (isset($m['tool_activity']) ? ['tool_activity' => array_map('toolActivityView', $m['tool_activity'])] : []), $visible);
         jsonResponse(compact('version', 'title', 'messages', 'approvals', 'waiting'));

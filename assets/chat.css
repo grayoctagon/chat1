@@ -272,3 +272,8 @@ html:not(.using-touch) .record-row:hover .record-stamp, .record-row.is-tapped .r
     .trash-actions button { flex: auto; }
     .record-tabs [role=tab] { flex: auto; font-size: .86rem; padding: .55rem .25rem; overflow-wrap: anywhere; }
 }
+
+.web-search-option { padding: .55rem .75rem; border-top: 1px solid var(--line); }
+.web-search-option + .hint { margin: 0 .75rem .65rem; }
+.message .source-link { display: inline-block; margin: 0 .25em; padding: 0 .35em; background: #e4e9ef; color: #164776; font-size: .88em; font-weight: 600; text-decoration: underline; overflow-wrap: anywhere; max-width: 100%; }
+.message .source-link:hover, .message .source-link:focus-visible { background: #d3deeb; color: #102f50; }

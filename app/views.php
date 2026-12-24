@@ -58,7 +58,7 @@ function toolActivityView(array $activity): array
     $ms = $activity['duration_ms'] ?? null;
     $duration = $ms === null ? '' : ' · ' . ($ms < 1 ? '<1' : round($ms)) . ' ms';
     return ['step' => $activity['step'], 'status' => $status, 'name' => $name, 'label' => $activity['label'],
-        'summary' => '🔧 ' . $activity['label'] . ' ' . $state, 'duration' => $duration, 'detail' => $json];
+        'summary' => '🔧 ' . $activity['label'] . ' ' . $state, 'duration' => $duration, 'detail' => isset($activity['result_ref']) ? null : $json];
 }
 
 function pageHeader(string $title): void
@@ -289,17 +289,18 @@ function conversation(string $csrf, array $chat, array $access, array $agents, a
                 <p class="hint" data-empty-conversation>Keine sichtbaren Nachrichten.</p>
             <?php endif; ?>
             <?php foreach ($messages as $message): ?>
-                <article class="message <?= $message['role'] === 'user' ? 'message-user' : '' ?>">
+                <article data-message-id="<?= e($message['id']) ?>" class="message <?= $message['role'] === 'user' ? 'message-user' : '' ?>">
                     <h2><?= e(chatMessageNickname($chat, $message)) ?></h2>
                     <time datetime="<?= e($message['created_at']) ?>"><?= e($message['created_at']) ?></time>
                     <?php foreach ($message['tool_activity'] ?? [] as $activity): ?>
                         <?php $toolView = toolActivityView($activity); ?>
-                        <details class="tool-call" data-status="<?= e($toolView['status']) ?>">
+                        <details class="tool-call" data-status="<?= e($toolView['status']) ?>"
+                            <?php if ($toolView['detail'] === null): ?>data-load-step="<?= (int) $toolView['step'] ?>"<?php endif; ?>>
                             <summary><span><?= e($toolView['summary']) ?></span><span><?= e($toolView['duration']) ?></span></summary>
-                            <pre><code><?= e($toolView['detail']) ?></code></pre>
+                            <pre><code><?= e($toolView['detail'] ?? '') ?></code></pre>
                         </details>
                     <?php endforeach; ?>
-                    <div><?= e($message['content']) ?></div>
+                    <div<?php if (!empty($message['citations'])): ?> data-citations="<?= e(json_encode($message['citations'], JSON_THROW_ON_ERROR)) ?>"<?php endif; ?>><?= e($message['content']) ?></div>
                 </article>
             <?php endforeach; ?>
         </div>
@@ -737,6 +738,14 @@ function personaEditor(string $csrf, array $persona): void
                         <?php foreach ($group['tools'] as $name => $label):
                             $mode = !in_array($name, $persona['tools'] ?? [], true) ? 'off'
                                 : (in_array($name, $persona['confirm_tools'] ?? [], true) ? 'confirm' : 'auto'); ?>
+                            <?php if ($name === 'web_search_openai'): ?>
+                                <label class="check web-search-option">
+                                    <input type="checkbox" name="tool_modes[web_search_openai]" value="auto" data-hint="<?= e($group['hints'][$name]) ?>"<?= $mode !== 'off' ? ' checked' : '' ?>>
+                                    Websuche über OpenAI (web_search_openai)
+                                </label>
+                                <p class="hint">Ohne Einzelbestätigung. Nur an offiziellen OpenAI-Endpunkten. Bei Responses entscheidet das Modell; bei Chat Completions nur mit gpt-5-search-api (sucht immer). Andere Modelle bleiben unverändert. Es können Kosten entstehen.</p>
+                                <?php continue; ?>
+                            <?php endif; ?>
                             <label class="tool-mode">
                                 <span><?= e(explode(' · ', $label, 2)[1] ?? $label) ?><small><?= e($name) ?></small></span>
                                 <select name="tool_modes[<?= e($name) ?>]" data-hint="<?= e($group['hints'][$name]) ?>">

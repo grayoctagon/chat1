@@ -68,13 +68,13 @@ function createChat(array $account, array $config, array $agentIds): string
         writeJson($path, ['schema_version' => 1, 'id' => $id, 'owner_id' => $owner,
             'title' => 'Neuer Chat',
             'created_at' => $now, 'updated_at' => $now, 'participants' => $participants,
-            'shares' => [], 'messages' => initialMemoryMessages($owner, $starts)]);
+            'shares' => [], 'messages' => initialMemoryMessages($owner, $starts, $path)]);
         return $id;
     });
 }
 
 // This opt-in runs only at creation, not on reload and not as a model-callable function.
-function initialMemoryMessages(string $owner, array $starts): array
+function initialMemoryMessages(string $owner, array $starts, string $path): array
 {
     $messages = [];
     foreach ($starts as $persona => $name) {
@@ -86,7 +86,7 @@ function initialMemoryMessages(string $owner, array $starts): array
             'duration_ms' => (hrtime(true) - $start) / 1e6] + $result;
         $messages[] = ['id' => bin2hex(random_bytes(16)), 'role' => 'assistant', 'author_id' => $persona,
             'startup_persona' => $persona, 'nickname' => $name, 'content' => '', 'created_at' => chatTime(),
-            'tool_activity' => [$row]];
+            'tool_activity' => storeToolRows($path, [$row])];
     }
     return $messages;
 }
@@ -110,6 +110,7 @@ function editOwnedChat(array $account, string $owner, string $id, string $action
             if (!unlink($path)) {
                 throw new Problem('Der Chat konnte nicht gelöscht werden.', 500);
             }
+            removeToolBlobs($path);
             return ['deleted' => true];
         }
         if ($action !== 'rename_chat') {
@@ -215,6 +216,7 @@ function replyContext(array $chat, array $access, string $turn, string $agentId,
     foreach (visibleChatMessages($chat, $access) as $message) {
         if (isset($message['startup_persona'])) {
             if ($message['startup_persona'] === $personaId) {
+                $message['tool_activity'][0] = loadToolRow(chatPath($chat['owner_id'], $chat['id']), $message['tool_activity'][0]);
                 $context[] = $message;
             }
             continue;
@@ -358,13 +360,16 @@ function sendTurn(?array $account, string $owner, string $chatId, string $share,
                     $emit(['type' => 'tool', 'activity' => $activity, 'created_at' => chatTime()]);
                 };
             }
-            $runtime = ['owner' => $owner, 'resume' => $saved['state'] ?? null, 'decision' => $decision,
+            $runtime = ['owner' => $owner, 'resume' => isset($saved['state']) ? loadToolState($path, $saved['state']) : null, 'decision' => $decision,
                 'authorize' => authorizeTool($owner, $agent, $personas),
                 'checkpoint' => toolCheckpoint($chat, $path, $turn, $agent, $personas, $message, $timezone)];
             $answer = complete($agent, replyContext($chat, $access, $turn, $agentId, $agent['persona_id'] ?? null), $config,
                 $personas, $timezone, $onDelta, $onTool, $runtime);
             if (isset($answer['waiting'])) {
                 return;
+            }
+            if (isset($answer['tool_activity'])) {
+                $answer['tool_activity'] = storeToolRows($path, $answer['tool_activity']);
             }
             clearToolTurn($chat, $turn);
             $saved = $decision = null;

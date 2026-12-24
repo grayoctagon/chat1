@@ -2,6 +2,7 @@
 declare(strict_types=1);
 if (!defined('CHAT1')) { http_response_code(404); exit; }
 require_once __DIR__ . '/records.php';
+require_once __DIR__ . '/web.php';
 
 // Only server code can register a handler. The provider and the persona supply names, never callbacks.
 function toolCatalog(): array
@@ -17,7 +18,7 @@ function toolCatalog(): array
             'parameters' => ['type' => 'object', 'properties' => (object) [], 'additionalProperties' => false],
             'run' => 'currentDateTimeTool',
         ],
-    ] + recordTools('memory') + recordTools('note');
+    ] + recordTools('memory') + recordTools('note') + webTools();
 }
 
 function currentDateTimeTool(stdClass $args, array $context): array
@@ -40,7 +41,7 @@ function agentTools(array $agent, array $personas): array
     $persona = $personas[$agent['persona_id'] ?? ''] ?? [];
     $tools = [];
     foreach (toolCatalog() as $name => $tool) {
-        if (in_array($name, $persona['tools'] ?? [], true)) {
+        if (in_array($name, $persona['tools'] ?? [], true) && (empty($tool['hosted']) || supportsHostedSearch($agent))) {
             $tools[$name] = $tool + ['confirm' => in_array($name, $persona['confirm_tools'] ?? [], true)];
         }
     }
@@ -108,8 +109,18 @@ function toolConversation(array $payload, array $tools, array $context, callable
 {
     $responses = isset($payload['input']);
     $key = $responses ? 'input' : 'messages';
+    $hosted = isset($tools['web_search_openai']);
+    unset($tools['web_search_openai']);
     if ($tools) {
         $payload['tools'] = toolSchemas($tools, $responses);
+    }
+    if ($hosted) {
+        if ($responses) {
+            $payload['tools'][] = ['type' => 'web_search'];
+            $payload['include'][] = 'web_search_call.action.sources';
+        } else {
+            $payload['web_search_options'] = (object) [];
+        }
     }
     $state = $context['resume'] ?? ['round' => 0, 'answer' => '', 'activity' => [], 'replay' => [], 'calls' => []];
     $decision = $context['decision'] ?? null;
@@ -127,7 +138,18 @@ function toolConversation(array $payload, array $tools, array $context, callable
         if (!$state['calls']) {
             $body = $payload;
             array_push($body[$key], ...$state['replay']);
-            $reply = $request($body, $onDelta);
+            $progress = null;
+            if ($hosted && $onTool) {
+                $step = count($state['activity']);
+                $progress = static fn(int $index) => $onTool(searchRow($step + $index));
+                if (!$responses) {
+                    $progress(0);
+                }
+            }
+            $reply = $request($body, $onDelta, $progress);
+            if ($hosted) {
+                appendHostedSearch($state, $reply, $responses, $onTool);
+            }
             $state['answer'] .= $reply['content'];
             if (strlen($state['answer']) > 80000) {
                 throw new Problem('Die Modellantwort ist zu lang.', 502);
@@ -135,12 +157,26 @@ function toolConversation(array $payload, array $tools, array $context, callable
             $calls = $reply['tool_calls'];
             if (!$calls) {
                 $result = ['content' => completionText($state['answer'])];
+                foreach ($state['activity'] as $entry) {
+                    if (isset($entry['source_url'])) {
+                        $state['citations'][] = ['at' => iconv_strlen($state['answer'], 'UTF-8'),
+                            'url' => $entry['source_url'], 'title' => 'Abgerufene Webseite'];
+                    }
+                }
+                if (!empty($state['citations'])) {
+                    $leading = iconv_strlen($state['answer'], 'UTF-8') - iconv_strlen(ltrim($state['answer']), 'UTF-8');
+                    foreach ($state['citations'] as $link) {
+                        $link['at'] = max(0, $link['at'] - $leading);
+                        $result['citations'][] = $link;
+                    }
+                }
                 if ($state['activity']) {
                     $result['tool_activity'] = $state['activity'];
                 }
                 return $result;
             }
-            if (++$state['round'] > 3 || count($state['activity']) + count($calls) > MAX_TOOL_CALLS) {
+            $localCalls = array_filter($state['activity'], static fn($row) => $row['name'] !== 'web_search_openai');
+            if (++$state['round'] > 3 || count($localCalls) + count($calls) > MAX_TOOL_CALLS) {
                 throw new Problem('Das Limit für Tool-Aufrufe pro Antwort wurde erreicht.', 502);
             }
             if ($responses) {
@@ -185,6 +221,9 @@ function toolConversation(array $payload, array $tools, array $context, callable
                 $started = hrtime(true);
                 $execute = static fn(): array => executeChatTool($tool, $row['arguments_json'], $context);
                 $row += isset($context['authorize']) ? $context['authorize']($execute) : $execute();
+                if ($name === 'web_fetch' && $row['status'] === 'done') {
+                    $row['source_url'] = json_decode($row['result_json'], true, 64, JSON_THROW_ON_ERROR)['url'];
+                }
                 $row['duration_ms'] = (hrtime(true) - $started) / 1e6;
             }
             $decision = null;

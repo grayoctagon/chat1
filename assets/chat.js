@@ -64,7 +64,8 @@ function showToolActivity(text, activity) {
     row.dataset.status = activity.status;
     row.querySelector('summary span:first-child').textContent = activity.summary;
     row.querySelector('summary span:last-child').textContent = activity.duration;
-    row.querySelector('code').textContent = activity.detail;
+    if (activity.detail === null) row.dataset.loadStep = activity.step;
+    row.querySelector('code').textContent = activity.detail ?? '';
 }
 
 // Keep sidebar popovers in the viewport, including inside the scrollable history.
@@ -183,6 +184,41 @@ if (conversation || document.querySelector('.record-body')) {
     });
 }
 
+// Insert sources at provider offsets, measured in Unicode code points, not UTF-16 units.
+// Article text and fetched HTML are never interpreted as markup.
+function linkSources(paragraph, citations) {
+    if (!citations?.length) return;
+    const chars = Array.from(paragraph.textContent);
+    const fragment = document.createDocumentFragment();
+    let position = 0;
+    const seen = new Set();
+    for (const citation of [...citations].sort((a, b) => a.at - b.at)) {
+        let url;
+        try { url = new URL(citation.url); } catch { continue; }
+        if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password) continue;
+        const at = Math.min(chars.length, Math.max(position, citation.at));
+        const key = at + ':' + url.href;
+        if (seen.has(key)) continue;
+        seen.add(key);
+        fragment.append(chars.slice(position, at).join(''));
+        const link = document.createElement('a');
+        link.className = 'source-link';
+        link.href = url.href;
+        link.target = '_blank';
+        link.rel = 'noopener noreferrer';
+        link.title = citation.title || url.href;
+        link.textContent = url.hostname;
+        fragment.append(link);
+        position = at;
+    }
+    fragment.append(chars.slice(position).join(''));
+    paragraph.replaceChildren(fragment);
+}
+for (const paragraph of timeline?.querySelectorAll('[data-citations]') ?? []) {
+    linkSources(paragraph, JSON.parse(paragraph.dataset.citations));
+    delete paragraph.dataset.citations;
+}
+
 function syncChatMessages(messages) {
     // Keep unchanged nodes so live updates don't clear a text selection or tap.
     const existing = timeline.querySelectorAll('.message');
@@ -192,7 +228,7 @@ function syncChatMessages(messages) {
         const message = messages[index];
         if (article.querySelector('time').dateTime !== message.created_at ||
             article.querySelector('h2').textContent !== message.nickname ||
-            article.querySelector('div').textContent !== message.content ||
+            article.dataset.messageId !== message.id ||
             article.classList.contains('message-user') !== (message.role === 'user')) break;
         index++;
     }
@@ -201,10 +237,35 @@ function syncChatMessages(messages) {
     const additions = document.createDocumentFragment();
     for (const message of messages.slice(index)) {
         const text = showChatMessage(additions, message.nickname, message.content, message.created_at, message.role === 'user');
+        text.parentElement.closest('article').dataset.messageId = message.id;
         for (const activity of message.tool_activity ?? []) showToolActivity(text, activity);
+        linkSources(text.parentElement, message.citations);
     }
     timeline.append(additions);
 }
+
+// Details use the same permission-checked URL as live updates, including shared links.
+timeline?.addEventListener('toggle', async event => {
+    const row = event.target;
+    if (!row.matches('details[data-load-step]') || !row.open || row.dataset.loading) return;
+    const url = new URL(conversation.dataset.chatUpdates, location.href);
+    url.searchParams.set('tool_message', row.closest('article').dataset.messageId);
+    url.searchParams.set('step', row.dataset.loadStep);
+    row.dataset.loading = '1';
+    const code = row.querySelector('code');
+    code.textContent = 'Wird geladen …';
+    try {
+        const response = await fetch(url);
+        const data = await response.json();
+        if (!response.ok || typeof data.detail !== 'string') throw new Error();
+        code.textContent = data.detail;
+        delete row.dataset.loadStep;
+    } catch {
+        code.textContent = 'Nicht verfügbar. Zum erneuten Laden schließen und wieder öffnen.';
+    } finally {
+        delete row.dataset.loading;
+    }
+}, true);
 
 function nearChatEnd() {
     return conversation.scrollHeight - conversation.scrollTop - conversation.clientHeight <= 120;
@@ -609,7 +670,7 @@ if (toolDescription) {
         const tooltip = group.querySelector('.tool-tooltip');
         function refreshDescription() {
             const lines = [...group.querySelectorAll('[data-hint]')]
-                .filter(select => select.value !== 'off').map(select => select.dataset.hint);
+                .filter(input => input.type === 'checkbox' ? input.checked : input.value !== 'off').map(select => select.dataset.hint);
             const text = lines.length ? [group.dataset.intro, ...lines].join('\n') : '';
             tooltip.textContent = text || 'Keine Funktion aktiviert. Es wird kein Text angehängt.';
             return text;

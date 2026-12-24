@@ -55,7 +55,7 @@ Chat1 sendet den aktiven Prompt bei Chat Completions als `system`-Nachricht, bei
 
 ### Tool-Aufrufe
 
-Unter **Einstellungen → Personas → Bearbeiten → Tools** stehen die Gruppen **Datum und Uhrzeit**, **Memories** und **Notizen**. Pro Funktion gibt es drei Einstellungen:
+Unter **Einstellungen → Personas → Bearbeiten → Tools** stehen die Gruppen **Datum und Uhrzeit**, **Memories**, **Notizen** und **Webzugriff**. Für lokal ausgeführte Funktionen gibt es drei Einstellungen:
 
 - **Deaktiviert** (Standard für neue Funktionen): Das Modell bekommt die Funktion nicht angeboten und kann sie nicht ausführen.
 - **Mit Bestätigung:** Nur der Chat-Owner kann die konkreten Argumente prüfen und im Chat **Erlauben** oder **Ablehnen**. Die Entscheidung gilt für genau einen Aufruf, auch bei mehreren Aufrufen in einer Antwort. Bei Ablehnung läuft das Tool nicht. Das Modell erhält den Fehlercode `user_denied` und kann seine Antwort fortsetzen.
@@ -71,9 +71,28 @@ Die aufklappbare Zeile im Chat zeigt Status und Laufzeit. Das JSON enthält den 
 
 **Sichtbarkeit:** Vor der Entscheidung sieht nur der Owner die Freigabeanfrage. Im abgeschlossenen Verlauf sind Argumente und Ergebnis für alle Leser der jeweiligen Antwort sichtbar, auch bei Ablehnung und über Freigabelinks. In Gruppenchats können andere Schreibberechtigte die Tools des Owners über den Agenten auslösen. Aktiviere dort nur Zugriffe, deren Inhalte mit den Teilnehmern geteilt werden dürfen. Zugangsdaten und interne Informationen gehören weder in die Argumente noch in den Rückgabewert.
 
-Chat1 setzt bei Chat Completions gestreamte Aufrufe nach Index zusammen und übernimmt bei Responses die Aufrufe aus dem abgeschlossenen Ergebnis. Chat1 prüft die Aufrufe gegen die Tool-Auswahl der Persona und gibt die Ergebnisse mit der jeweiligen Aufruf-ID an das Modell zurück. Pro Agentenantwort sind höchstens drei Tool-Runden mit insgesamt sechs Aufrufen möglich. Auch Antworten ohne Streaming werden unterstützt.
+Chat1 setzt bei Chat Completions gestreamte Aufrufe nach Index zusammen und übernimmt bei Responses die Aufrufe aus dem abgeschlossenen Ergebnis. Chat1 prüft die Aufrufe gegen die Tool-Auswahl der Persona und gibt die Ergebnisse mit der jeweiligen Aufruf-ID an das Modell zurück. Pro Agentenantwort sind höchstens drei Runden mit insgesamt sechs lokal ausgeführten Tool-Aufrufen möglich. Anbieterinterne Suchaktionen zählen separat. Auch Antworten ohne Streaming werden unterstützt.
 
-**Neue Tools:** In `app/tools.php` mit einer Gruppe registrieren (Gruppentexte in `app/personas.php`), im Handler die Argumente prüfen und einen JSON-kompatiblen Wert zurückgeben. Chat1 serialisiert das Ergebnis einmal und verwendet es für beide Protokolle sowie für die Anzeige. Die Originalargumente und das Ergebnis liegen als JSON-Strings in `tool_activity` der Antwort, damit etwa `{}` und `[]` auch nach dem Neuladen unterscheidbar bleiben. Eine eigene Darstellung pro Tool ist nicht nötig.
+**Neue Tools:** In `app/tools.php` mit einer Gruppe registrieren (Gruppentexte in `app/personas.php`), im Handler die Argumente prüfen und einen JSON-kompatiblen Wert zurückgeben. Chat1 serialisiert das Ergebnis einmal und verwendet es für beide Protokolle sowie für die Anzeige. Die Originalargumente und das Ergebnis bleiben als JSON erhalten, damit etwa `{}` und `[]` auch nach dem Neuladen unterscheidbar bleiben. Eine eigene Darstellung pro Tool ist nicht nötig.
+
+**Speicher:** Bis einschließlich 2.048 UTF-8-Bytes bleibt das serialisierte Ergebnis in `result_json`. Größere Ergebnisse liegen verlustfrei als gzip-Datei neben der Chatdatei (`<chat-id>.json.tools/<sha256>.json.gz`). In `tool_activity` steht dann `result_ref`. Beim Aufklappen prüft der Server erneut die Freigabe und das Zeitfenster der Nachricht. Für Modell-Fortsetzungen wird das identische JSON geladen. Chat und zugehörigen Ordner gemeinsam sichern; beim Löschen des Chats wird beides entfernt. Keine rückwirkende Migration alter Chats.
+
+### Webzugriff
+
+Beide Funktionen sind pro Persona standardmäßig aus. Der optionale Prompt-Zusatz beschreibt nur die für den Agenten verfügbaren Funktionen.
+
+- **`web_search_openai`** (Checkbox): [OpenAI-Websuche](https://developers.openai.com/api/docs/guides/tools-web-search) ohne Rückfrage pro Suche. An der offiziellen Responses-URL entscheidet das Modell selbst. Bei Chat Completions nur mit `gpt-5-search-api` an der offiziellen URL; das Suchmodell sucht grundsätzlich bei jeder Anfrage, auch wenn Chat1 keine Optionen mitsendet. Für Chats ohne Websuche ein normales Modell wählen. Andere Endpunkte und Modelle werden nicht umgestellt. Nicht jede Kombination mit weiteren Tools wird unterstützt. Suchanfragen können Kosten verursachen.
+- **Anzeige:** Bei Responses zeigt der Chat die gelieferten `web_search_call`-Daten einschließlich verfügbarer Quellen. Bei Chat Completions sieht man die zurückgegebenen `annotations`. `arguments: null` bedeutet, dass es keinen lokalen Funktionsaufruf gab. Die internen Suchergebnisse sind nicht vollständig einsehbar. Quellenlinks erscheinen am Text, bei fehlender Position am Ende.
+- **`web_fetch`** (deaktiviert, mit Bestätigung oder automatisch): Öffentliche HTTP(S)-Seiten abrufen, auch mit lokalen Modellen, die Funktionsaufrufe unterstützen. Nur GET, ohne Anmeldung, Cookies, Browser oder JavaScript. Der Link zur abgerufenen Seite steht am Ende der Antwort.
+- **Formate:** `markdown` (Standard, lesbarer Hauptinhalt), `text` (reiner Text), `raw` (dekodierter Quelltext) und `extract` (CSS-Selektor, pro Treffer Text und optional ausgewählte HTML-Attribute). Beispiel:
+
+```json
+{"url":"https://www.php.net/","format":"extract","selector":"a[href]","attributes":["href"],"limit":5000}
+```
+
+Der Abruf hat ein Gesamtzeitlimit von 30 Sekunden, maximal fünf Weiterleitungen und 10 MiB vor und nach gzip-Dekomprimierung. `limit` begrenzt das gesamte erfolgreiche Ergebnis einschließlich Metadaten auf höchstens 51.200 UTF-8-Bytes. Bei `truncated: true` den Wert von `next_offset` als `offset` übergeben (Zeichen, bei `extract` Treffer; jeweils ab 0). Ein einzelner zu großer Treffer erfordert einen engeren Selektor. Kein Seiten-Cache: Bei jedem Aufruf wird neu geladen, der Inhalt kann sich zwischen Abrufen ändern.
+
+**Sicherheit:** Auch nach Weiterleitungen werden nicht öffentliche Ziele abgewiesen; Verbindungen gehen direkt an die überprüfte IP. Seiteninhalte sind nicht vertrauenswürdig und können Anweisungen zur Manipulation des Modells enthalten. Keine vertraulichen Daten in URLs übermitteln. Bei sensiblen Personas und in Gruppen empfiehlt sich die Bestätigung vor dem Abruf. Für Produktion zusätzlich ausgehende Verbindungen auf Netzwerkebene begrenzen.
 
 ### Memories und Notizen
 
@@ -152,7 +171,7 @@ Ist genau ein KI-Agent der einzige schreibberechtigte Teilnehmer neben dem Owner
 ```text
 chat1/
 ├── index.php                       # Einstieg und Formularaktionen
-├── app/                            # PHP-Logik und Ansichten
+├── app/                            # PHP-Logik, Ansichten und Web-Abrufhelfer
 ├── assets/                         # Oberfläche (CSS und JavaScript)
 ├── README.md
 ├── LICENSE.txt
@@ -185,7 +204,9 @@ chat1/
 
 ## Installation
 
-Voraussetzung ist Apache 2.4 mit PHP 8.3 (Argon2id-Unterstützung) und aktivierten HTTP-Streams (`allow_url_fopen`). Es werden weder Composer-Pakete noch eine Datenbank benötigt. Nach einem frischen Checkout die beiden aktiven Dateien aus den Vorlagen anlegen, ohne vorhandene Daten zu ersetzen:
+Voraussetzung ist Apache 2.4 mit PHP 8.3 (Argon2id-Unterstützung) und aktivierten HTTP-Streams (`allow_url_fopen`). Es werden weder Composer-Pakete noch eine Datenbank benötigt. Für die Tool-Speicherung ist PHP-zlib erforderlich. Nur für `web_fetch` zusätzlich PHP-`proc_open` und `/usr/bin/python3` mit Beautiful Soup, Soup Sieve, lxml und html2text (unter Debian/Ubuntu: `python3-bs4 python3-soupsieve python3-lxml python3-html2text`). Der Helfer wird als separater Prozess ohne Shell gestartet, nicht als Webdienst.
+
+Nach einem frischen Checkout die beiden aktiven Dateien aus den Vorlagen anlegen, ohne vorhandene Daten zu ersetzen:
 
 ```sh
 umask 027

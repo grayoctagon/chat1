@@ -32,10 +32,16 @@ function responsesRound(mixed $response): array
     $calls = [];
     $text = '';
     $replay = [];
+    $searches = $annotations = $links = [];
     foreach ($output as $item) {
         $type = $item['type'] ?? '';
         if ($type === 'reasoning') {
             // Opaque state is needed only for a follow-up within this turn, never for the chat file.
+            $replay[] = $item;
+            continue;
+        }
+        if ($type === 'web_search_call') {
+            $searches[] = $item;
             $replay[] = $item;
             continue;
         }
@@ -55,6 +61,10 @@ function responsesRound(mixed $response): array
                     default => null,
                 };
                 if (is_string($value)) {
+                    if (!empty($part['annotations'])) {
+                        array_push($annotations, ...$part['annotations']);
+                        array_push($links, ...webAnnotations($part['annotations'], iconv_strlen($text, 'UTF-8'), $value));
+                    }
                     $text .= $value;
                 }
             }
@@ -65,15 +75,25 @@ function responsesRound(mixed $response): array
     if ($calls) {
         $round['replay'] = $replay;
     }
-    return $round;
+    return $round + ['searches' => $searches, 'annotations' => $annotations, 'citations' => $links,
+        'trim_start' => $calls ? 0 : iconv_strlen($text, 'UTF-8') - iconv_strlen(ltrim($text), 'UTF-8')];
 }
 
 /** @param resource $stream */
-function readResponsesStream($stream, callable $onDelta): array
+function readResponsesStream($stream, callable $onDelta, ?callable $progress = null): array
 {
     $sent = '';
+    $seen = [];
     foreach (modelStreamEvents($stream) as $event) {
         $type = $event['type'] ?? '';
+        if ($progress && ($type === 'response.web_search_call.in_progress'
+            || ($type === 'response.output_item.added' && ($event['item']['type'] ?? '') === 'web_search_call'))) {
+            $id = $event['item_id'] ?? $event['item']['id'] ?? $event['output_index'] ?? 0;
+            if (!isset($seen[$id])) {
+                $progress(count($seen));
+                $seen[$id] = true;
+            }
+        }
         if ($type === 'response.output_text.delta' || $type === 'response.refusal.delta') {
             $delta = $event['delta'] ?? null;
             if (!is_string($delta) || strlen($sent) + strlen($delta) > 80000) {
