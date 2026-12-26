@@ -360,7 +360,8 @@ function sendTurn(?array $account, string $owner, string $chatId, string $share,
                     $emit(['type' => 'tool', 'activity' => $activity, 'created_at' => chatTime()]);
                 };
             }
-            $runtime = ['owner' => $owner, 'resume' => isset($saved['state']) ? loadToolState($path, $saved['state']) : null, 'decision' => $decision,
+            $runtime = ['owner' => $owner, 'chat_path' => $path,
+                'resume' => isset($saved['state']) ? loadToolState($path, $saved['state']) : null, 'decision' => $decision,
                 'authorize' => authorizeTool($owner, $agent, $personas),
                 'checkpoint' => toolCheckpoint($chat, $path, $turn, $agent, $personas, $message, $timezone)];
             $answer = complete($agent, replyContext($chat, $access, $turn, $agentId, $agent['persona_id'] ?? null), $config,

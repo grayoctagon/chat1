@@ -733,7 +733,8 @@ function personaEditor(string $csrf, array $persona): void
                 <legend>Tools</legend>
                 <p class="hint">Nur der Chat-Owner kann Aufrufe bestätigen. Ergebnisse sind im Chatverlauf sichtbar.</p>
                 <?php foreach (personaToolGroups() as $key => $group): ?>
-                    <details class="tool-group" data-intro="<?= e($group['intro']) ?>">
+                    <details class="tool-group" data-intro="<?= e($group['intro']) ?>"
+                        <?php if (isset($group['joint_hint'])): ?>data-joint-hint="<?= e($group['joint_hint']) ?>"<?php endif; ?>>
                         <summary><?= e($group['label']) ?></summary>
                         <?php foreach ($group['tools'] as $name => $label):
                             $mode = !in_array($name, $persona['tools'] ?? [], true) ? 'off'

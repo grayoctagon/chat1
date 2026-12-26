@@ -341,37 +341,95 @@ function deleteAgent(string $user, string $id): void
     });
 }
 
+/**
+ * Reconstruct completed tool pairs, not executable requests. Only our own replies
+ * have role assistant here: replyContext already applied visibility and authorship.
+ * A local, stable call ID works even for old chats and protocol changes.
+ */
+function historyPair(array $row, string $id, bool $responses): array
+{
+    // Hosted searches have no function arguments. Their recorded action (including
+    // queries or URL) is in the result. The historical alias is never registered.
+    $arguments = $row['arguments_json'];
+    if ($arguments === 'null') {
+        $arguments = '{}';
+    }
+    $fn = ['name' => $row['name'], 'arguments' => $arguments];
+    if ($responses) {
+        return [
+            ['type' => 'function_call', 'call_id' => $id] + $fn,
+            ['type' => 'function_call_output', 'call_id' => $id, 'output' => $row['result_json']],
+        ];
+    }
+    return [
+        ['role' => 'assistant', 'content' => null, 'tool_calls' => [
+            ['type' => 'function', 'id' => $id, 'function' => $fn]]],
+        ['role' => 'tool', 'tool_call_id' => $id, 'content' => $row['result_json']],
+    ];
+}
+
+function modelHistory(array $messages, bool $responses, ?string $path): array
+{
+    $context = [];
+    $remaining = 96000;
+    // Build newest first. Include a call and its result together or neither.
+    foreach (array_reverse(array_slice($messages, -30)) as $message) {
+        $startup = isset($message['startup_persona']);
+        if (!$startup) {
+            $remaining -= strlen($message['content']);
+            if ($remaining < 0) {
+                break;
+            }
+            $context[] = ['role' => $message['role'], 'content' => $message['content']];
+        }
+        if ($message['role'] !== 'assistant') {
+            continue;
+        }
+        foreach (array_reverse($message['tool_activity'] ?? [], true) as $index => $row) {
+            if (!isset($row['arguments_json'])) {
+                $row = legacyToolActivity($row);
+            }
+            $cost = strlen($row['name']) + strlen($row['arguments_json']);
+            if (!$startup && $remaining < $cost) {
+                continue;
+            }
+            if (isset($row['result_ref']) && $path !== null) {
+                try {
+                    $row = loadToolRow($path, $row);
+                } catch (Problem) {
+                    // A missing archive must not block a new message or trigger a new fetch.
+                }
+            }
+            $row['result_json'] ??= '{"history_result_omitted":"unavailable"}';
+            // Keep the existing startup memory behavior. Never truncate JSON or
+            // discard the latest question to fit an oversized historical result.
+            if (!$startup) {
+                if ($cost + strlen($row['result_json']) > $remaining) {
+                    $row['result_json'] = json_encode(['history_result_omitted' => 'context_limit',
+                        'original_status' => $row['status']], JSON_THROW_ON_ERROR);
+                }
+                $cost += strlen($row['result_json']);
+                if ($cost > $remaining) {
+                    continue;
+                }
+                $remaining -= $cost;
+            }
+            $id = 'call_' . $message['id'] . ($startup ? '' : '_' . $index);
+            [$call, $output] = historyPair($row, $id, $responses);
+            $context[] = $output;
+            $context[] = $call;
+        }
+    }
+    return array_reverse($context);
+}
+
 function complete(array $agent, array $messages, array $config, array $personas, string $timezone,
     ?callable $onDelta, ?callable $onTool, array $runtime = []): array
 {
     if (agentProblems($agent, $config) !== []) {
         throw new Problem('Die Einstellungen dieses Agenten sind nicht vollständig oder nicht freigegeben.', 422);
     }
-    $context = [];
-    $bytes = 0;
-    foreach (array_reverse(array_slice($messages, -30)) as $message) {
-        if (isset($message['startup_persona'])) {
-            $activity = $message['tool_activity'][0];
-            $id = 'call_' . $message['id'];
-            $fn = ['name' => $activity['name'], 'arguments' => $activity['arguments_json']];
-            // Reverse order here because the context is built newest first.
-            if ($agent['protocol'] === 'responses') {
-                $context[] = ['type' => 'function_call_output', 'call_id' => $id, 'output' => $activity['result_json']];
-                $context[] = ['type' => 'function_call', 'call_id' => $id] + $fn;
-            } else {
-                $context[] = ['role' => 'tool', 'tool_call_id' => $id, 'content' => $activity['result_json']];
-                $context[] = ['role' => 'assistant', 'content' => null, 'tool_calls' => [
-                    ['type' => 'function', 'id' => $id, 'function' => $fn]]];
-            }
-            continue;
-        }
-        $bytes += strlen($message['content']);
-        if ($bytes > 96000) {
-            break;
-        }
-        $context[] = ['role' => $message['role'], 'content' => $message['content']];
-    }
-    $messages = array_reverse($context);
+    $messages = modelHistory($messages, $agent['protocol'] === 'responses', $runtime['chat_path'] ?? null);
     $prompt = agentSystemPrompt($agent, $personas);
     $endpoint = modelEndpoint($agent['endpoint'], $config);
     if ($agent['protocol'] === 'responses') {

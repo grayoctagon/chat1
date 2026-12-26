@@ -669,8 +669,10 @@ if (toolDescription) {
         const group = info.closest('.tool-group');
         const tooltip = group.querySelector('.tool-tooltip');
         function refreshDescription() {
-            const lines = [...group.querySelectorAll('[data-hint]')]
-                .filter(input => input.type === 'checkbox' ? input.checked : input.value !== 'off').map(select => select.dataset.hint);
+            const inputs = [...group.querySelectorAll('[data-hint]')];
+            const lines = inputs.filter(input => input.type === 'checkbox' ? input.checked : input.value !== 'off')
+                .map(input => input.dataset.hint);
+            if (group.dataset.jointHint && lines.length === inputs.length) lines.unshift(group.dataset.jointHint);
             const text = lines.length ? [group.dataset.intro, ...lines].join('\n') : '';
             tooltip.textContent = text || 'Keine Funktion aktiviert. Es wird kein Text angehängt.';
             return text;

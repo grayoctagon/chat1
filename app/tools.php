@@ -45,6 +45,9 @@ function agentTools(array $agent, array $personas): array
             $tools[$name] = $tool + ['confirm' => in_array($name, $persona['confirm_tools'] ?? [], true)];
         }
     }
+    if (isset($tools['web_fetch'], $tools['web_search_openai'])) {
+        $tools['web_fetch']['description'] = WEB_PAIR_HINT . "\n" . $tools['web_fetch']['description'];
+    }
     return $tools;
 }
 
